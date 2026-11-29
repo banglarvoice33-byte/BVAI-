@@ -12,6 +12,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
+COPY frontend/package.json frontend/package-lock.json ./frontend/
+RUN cd frontend && npm ci --no-audit --no-fund
+COPY frontend/ ./frontend/
+RUN cd frontend && npm run build && npm prune --omit=dev
+
 COPY scripts/pipeline/ ./scripts/pipeline/
 COPY frontend/public/fonts/ ./frontend/public/fonts/
 COPY run-bvai.sh ./run-bvai.sh

@@ -5,6 +5,7 @@ services:
     plan: free
     rootDir: .
     dockerfilePath: ./Dockerfile
+    dockerCommand: bash scripts/pipeline/render-loop.sh
     healthCheckPath: /
     envVars:
       - key: NODE_ENV

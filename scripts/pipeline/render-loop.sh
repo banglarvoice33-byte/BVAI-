@@ -11,15 +11,15 @@ if ! [[ "$INTERVAL_SEC" =~ ^[0-9]+$ ]]; then
   INTERVAL_SEC=300
 fi
 
-HEALTH_PID=""
+APP_PID=""
 if [[ "$PORT" =~ ^[0-9]+$ ]]; then
-  node --input-type=module -e "import http from 'node:http'; http.createServer((req,res)=>{res.writeHead(200);res.end('ok\n');}).listen(Number(process.env.PORT||10000),'0.0.0.0');" &
-  HEALTH_PID=$!
-  echo "health_listener port=$PORT pid=$HEALTH_PID"
+  npm --prefix "$ROOT/frontend" start -- -p "$PORT" -H 0.0.0.0 &
+  APP_PID=$!
+  echo "next_server port=$PORT pid=$APP_PID"
 fi
 
 cleanup() {
-  if [[ -n "$HEALTH_PID" ]]; then kill "$HEALTH_PID" 2>/dev/null || true; fi
+  if [[ -n "$APP_PID" ]]; then kill "$APP_PID" 2>/dev/null || true; fi
 }
 trap 'cleanup; exit 0' TERM INT
 trap cleanup EXIT
