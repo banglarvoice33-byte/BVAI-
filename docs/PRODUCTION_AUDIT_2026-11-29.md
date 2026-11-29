@@ -1,17 +1,9 @@
 
 
-### Step 2 production read-back
+## Runbook Step 0 — Render startup repair and live TTS verification
 
-- Release commit: `6de9308a2a26c09cc0ecd62c8e1b647e8c528de6` (`feat(tts): step2 add Sarvam streaming and observability`)
-- Render deployment: `dep-dc66j8rbc2fs73bjn7mg`
-- Render read-back: `live`, finished `2026-11-29T18:06:55.086541Z`; deployment commit matches the release commit.
-- Live health read-back: `GET https://bvai-70v0.onrender.com/api/health` returned HTTP 200 with body `ok` at `2026-11-29T18:07:45Z`.
-- Render service read-back still reports `healthCheckPath: ""`; the source `render.yaml` correction is deployed, but the existing service-level health path remains unverified and is not silently claimed as fixed.
-- No live Sarvam audio receipt or first-byte measurement is claimed in this audit because the sandbox had no hydrated Sarvam key. The deployed code path and fallback behavior are verified by source, typecheck, build, and focused tests; provider-runtime audio requires a configured production credential and authorized smoke request.
+Step 0 was implemented in commit `95d1ac985d98a72abe3dd685c5a5524668b0c7dd` and deployed as Render deployment `dep-dc6779jbc2fs73bkgitg`, which reached `live` at `2026-11-29T18:52:24.351476Z`. The Docker image now builds the Next.js frontend, and `scripts/pipeline/render-loop.sh` starts `next start` on `0.0.0.0:$PORT` while retaining the existing pipeline loop. `render.yaml` declares the combined Docker command explicitly.
 
+The post-deployment live smoke request at `2026-11-29T18:53:35Z` was a real Bengali request to `POST https://bvai-70v0.onrender.com/api/tts`. It returned HTTP 200, `Content-Type: audio/mpeg`, `17,280` downloaded bytes, `x-tts-provider: edge`, and `x-tts-first-byte-ms: 3702`. The previous three-byte `ok` response is no longer returned.
 
-## Runbook Step 1 re-verification — 2026-11-29T18:39Z
-
-The official Sarvam documentation verifies ₹100 of non-expiring signup credits for each verified user, universal across supported APIs. Bulbul v4 Flash is charged per character; exhausted credits return HTTP 402 `insufficient_quota_error` and do not auto-upgrade to paid usage. The detailed evidence is in `docs/STEP1_SARVAM_VERIFICATION_2026-11-30.md`.
-
-The mandated live Bengali TTS smoke call exposed a routing defect rather than provider success: `POST https://bvai-70v0.onrender.com/api/tts` returned HTTP 200 `text/plain` with a three-byte `ok` body, no TTS provider header, and no audio. Repository inspection confirms the Render Docker image starts the pipeline health listener, not `next start`; therefore this URL is not the deployed Next.js TTS endpoint. The sandbox also had no hydrated Sarvam key, so no authenticated Sarvam request was attempted with a fabricated credential. Sarvam key validity and actual audio bytes remain unverified. Step 1 is blocked, not completed; Sarvam ordering must not be changed until a real frontend/API deployment URL and authorized key are available.
+The corresponding Render application logs at `2026-11-29T18:53:30Z` recorded Sarvam failure `sarvam_ws_error`, Google failure `google_tts_not_configured`, Microsoft failure `microsoft_tts_not_configured`, and Edge success with `3702 ms` latency. No provider key was logged. Current sandbox and saved-secret checks found no Sarvam, Google, Azure, or YouTube credential reference; therefore Sarvam, Google, Microsoft, and YouTube credential validity remain unproven and no secret was invented.
