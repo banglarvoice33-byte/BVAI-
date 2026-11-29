@@ -48,3 +48,13 @@ The local render smoke test was not counted as a product failure: the sandbox la
 1. Wait for deployment `dep-dc662o29lscs7383ugqg` to finish and read back `live` plus the deployed commit.
 2. Configure the Render service health-check path to `/` in the live service/Blueprint, then read it back; the source manifest alone does not change the existing service setting.
 3. If publication proof is required, run one authorized pilot with real provider credentials and record provider receipt IDs, persisted reconciliation rows, and provider read-back IDs. Until then, publication remains unverified by design.
+
+## Follow-up operational hardening — 2026-11-29T17:50Z
+
+- Follow-up commit: `27b7b3b77b14800def223e9cf8bf97ad97269a49`
+- Render deployment: `dep-dc66ba6tlv9c73a290vg`
+- Render read-back: `live`, finished `17:49:58Z`
+- Live health read-back after rollout: `HTTP 200`, body `ok`
+- Vault loader now reports missing secrets as `missing required/configured` versus `missing optional rotation slots`; it does not treat absent redundant key slots as a provider outage.
+- TikTok paths now return explicit `unsupported_platform` until a reviewed API authorization, publish receipt, and reconciliation implementation exists. The old “Phase 1 stub” wording was removed.
+- The runtime log's Facebook and Instagram token omissions remain genuine publication blockers. No credentials were invented, copied from unrelated providers, or logged.
