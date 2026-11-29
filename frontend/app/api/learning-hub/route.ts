@@ -99,6 +99,19 @@ export async function POST(req: Request) {
     if (Array.isArray(hybrid?.data)) rows = hybrid.data;
   } catch { rows = []; }
 
+  // Deterministic fallback: embedding/RPC outages must not silently produce an ungrounded answer.
+  if (rows.length === 0) {
+    try {
+      const pattern = `%${question.replace(/[%_]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)}%`;
+      const keyword: any = await (service as any).from('articles')
+        .select('id,title_bn,title_en,slug,url,content_bn,content_en,excerpt_bn,excerpt_en,published_at')
+        .eq('status', 'published')
+        .or(`title_bn.ilike.${pattern},title_en.ilike.${pattern},excerpt_bn.ilike.${pattern},excerpt_en.ilike.${pattern}`)
+        .order('published_at', { ascending: false })
+        .limit(5);
+      if (Array.isArray(keyword?.data)) rows = keyword.data;
+    } catch { rows = []; }
+  }
   let contents: any[] = [];
   try {
     const ids = rows.map((r: any) => r.id).filter(Boolean);

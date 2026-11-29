@@ -18,6 +18,8 @@ const COPY = {
     loading: 'লোড হচ্ছে…',
     submit: 'লগইন',
     help: 'অ্যাক্সেস নেই? অ্যাকাউন্টের জন্য অ্যাডমিনের সাথে যোগাযোগ করুন।',
+    magic: 'ম্যাজিক লিংক পাঠান',
+    sent: 'সাইন-ইন লিংকের জন্য ইমেইল দেখুন।',
   },
   en: {
     auth_unconfigured: 'Sign-in is not configured right now. Please contact an administrator.',
@@ -29,6 +31,8 @@ const COPY = {
     loading: 'Loading…',
     submit: 'Sign in',
     help: 'Need access? Contact an administrator to request an account.',
+    magic: 'Send magic link',
+    sent: 'Check your email for a sign-in link.',
   },
 } as const;
 
@@ -50,6 +54,10 @@ function LoginForm() {
     : null;
   const notice = noticeKey ? copy[noticeKey] : '';
 
+  const handleMagicLink = async () => {
+    setLoading(true); setError('');
+    try { const { error } = await createClient().auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectTo)}` } }); if (error) setError(copy.auth_unavailable); else setError(copy.sent); } catch { setError(copy.auth_unavailable); } finally { setLoading(false); }
+  };
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
     setLoading(true);
@@ -108,6 +116,8 @@ function LoginForm() {
             {loading ? copy.loading : copy.submit}
           </button>
         </form>
+        <button type="button" onClick={() => void handleMagicLink()} disabled={loading || !email.trim()} className="mt-3 w-full rounded-lg border border-blue-500 px-4 py-2 font-medium text-blue-600 disabled:opacity-50">{copy.magic}</button>
+        <div className="mt-4 flex justify-between text-sm"><a className="underline" href="/forgot-password">Forgot password?</a><a className="underline" href="/signup">Create account</a></div>
         <p className="mt-4 text-center text-sm text-neutral-500">{copy.help}</p>
       </div>
     </main>

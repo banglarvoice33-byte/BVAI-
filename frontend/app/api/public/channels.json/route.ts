@@ -22,12 +22,10 @@ export async function GET() {
     if (data && data.length > 0) channels = data;
   } catch {}
 
+  // Never emit a fake stream URL. An empty channel list is an explicit unavailable state.
+  channels = channels.filter((channel) => typeof channel.stream_url === 'string' && /^https:\/\/[^\s]+$/i.test(channel.stream_url) && !channel.stream_url.includes('YOUR-CHANNEL'));
   if (channels.length === 0) {
-    const STREAM_URL = process.env.NEXT_PUBLIC_STREAM_URL || 'https://www.youtube.com/@YOUR-CHANNEL/live';
-    channels = [
-      { id: 'main', name_bn: 'প্রধান চ্যানেল', name_en: 'Main Channel', stream_url: STREAM_URL, type: 'video', logo: null, is_live: true },
-      { id: 'audio', name_bn: 'অডিও ২৪/৭', name_en: 'Audio 24/7', stream_url: STREAM_URL, type: 'audio', logo: null, is_live: false },
-    ];
+    return NextResponse.json({ channels: [], total: 0, available: false, reason: 'stream_unavailable' }, { status: 503, headers: { 'Cache-Control': 'public, max-age=30, s-maxage=30' } });
   }
 
   return NextResponse.json(

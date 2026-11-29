@@ -18,6 +18,7 @@ const NAV_KEYS = [
   { href: '/epaper', key: 'epaper' as const },
   { href: '/search', key: 'search_placeholder' as const },
   { href: '/download', key: 'app' as const },
+  { href: '/login', key: 'login' as const },
 ];
 
 function LiveBanglaClock({ locale }: { locale: Locale }) {

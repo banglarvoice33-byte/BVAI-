@@ -1,5 +1,5 @@
 services:
-    - type: web
+  - type: web
     name: BVAI-
     env: docker
     plan: free
@@ -7,17 +7,17 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /
     envVars:
-            - key: NODE_ENV
+      - key: NODE_ENV
         value: production
-            - key: VIDEO_PUBLISH_MODE
+      - key: VIDEO_PUBLISH_MODE
         value: distribute
-            - key: VIDEO_DELIVERY_ENABLED
+      - key: VIDEO_DELIVERY_ENABLED
         value: "true"
-            - key: VIDEO_DELIVERY_PLATFORMS
+      - key: VIDEO_DELIVERY_PLATFORMS
         value: youtube
-            - key: SUPABASE_URL
+      - key: SUPABASE_URL
         sync: false
-            - key: SUPABASE_SERVICE_ROLE_KEY
+      - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
-            - key: YOUTUBE_CHANNEL_ID
+      - key: YOUTUBE_CHANNEL_ID
         sync: false

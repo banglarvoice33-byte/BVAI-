@@ -19,10 +19,19 @@ async function tryEdgeTTS(text) {
   const { execFile } = await import('child_process');
   const { promisify } = await import('util');
   const run = promisify(execFile);
-  const out = 'edge-fallback.mp3';
-  // বাংলাদেশি বাংলা নারী কণ্ঠ — Nabanita
-  await run('edge-tts', ['--voice', 'bn-BD-NabanitaNeural', '--rate', '+0%', '--pitch', '+0Hz', '-t', text, '--write-media', out], { timeout: 60000 });
-  return out;
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'edge-tts-'));
+    const out = path.join(dir, 'speech.mp3');
+    try {
+      await run('edge-tts', ['--voice', process.env.EDGE_TTS_VOICE || 'bn-BD-NabanitaNeural', '--rate', '+0%', '--pitch', '+0Hz', '-t', text, '--write-media', out], { timeout: 60000 });
+      const audio = fs.readFileSync(out);
+      if (audio.length < 256) throw new Error('Edge TTS empty audio');
+      return audio;
+    } catch (error) { lastError = error; if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 250 * attempt)); }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+  throw lastError || new Error('Edge TTS failed');
 }
 
 async function trySarvamSingle(text, keyObj) {

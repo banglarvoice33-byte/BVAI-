@@ -50,7 +50,7 @@ test('Sarvam request uses current v3 fields, decodes and normalizes real bytes o
     globalThis.fetch=async(url,opts)=>{
       assert.equal(url,'https://api.sarvam.ai/text-to-speech');
       const request=JSON.parse(opts.body);
-      assert.equal(request.model,'bulbul:v3');assert.equal(request.language_code,'bn-IN');
+      assert.equal(request.model,'bulbul:v4-flash');assert.equal(request.language_code,'bn-IN');
       assert.equal(request.text,'পরীক্ষার সংবাদ');assert.ok(!('pitch' in request));assert.ok(!('inputs' in request));
       return new Response(JSON.stringify({audios:[fs.readFileSync(wav).toString('base64')]}),{status:200});
     };
