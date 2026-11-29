@@ -206,9 +206,9 @@ async function publish(platform: Platform, article: Article, baseUrl: string, yo
   }
 
   if (platform === 'tiktok') {
-    // Phase 1 stub: TikTok stays disabled in the readiness registry and is
-    // never enqueued. Kept here so a manual row cannot silently publish.
-    return { status: 'skipped', error: 'tiktok_not_configured' };
+    // TikTok publishing is intentionally disabled until a reviewed API contract,
+    // app authorization flow, and receipt/reconciliation implementation are deployed.
+    return { status: 'skipped', error: 'unsupported_platform' };
   }
 
   const [bot, channel] = await Promise.all([vaultSecret('SOCIAL_TELEGRAM_BOT_TOKEN'), vaultSecret('SOCIAL_TELEGRAM_CHANNEL_ID')]);

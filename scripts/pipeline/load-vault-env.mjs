@@ -5,6 +5,11 @@
  */
 import { createClient } from '@supabase/supabase-js';
 
+const OPTIONAL_ROTATION_KEYS = new Set([
+  'TTS_SARVAM_2', 'TTS_SARVAM_3', 'TTS_SONEXLABS_2', 'TTS_SONEXLABS_3', 'TTS_CARTESIA_2',
+  'TTS_ELEVENLABS_2', 'TTS_ELEVENLABS_3', 'TTS_ELEVENLABS_4', 'TTS_ELEVENLABS_5',
+]);
+
 const DEFAULT_KEYS = [
   'GROQ_API_KEY',
   'PIXABAY_API_KEY',
@@ -73,7 +78,16 @@ export async function loadVaultEnv(keys = DEFAULT_KEYS, { aliases = VAULT_ALIASE
       missing.push(name);
     }
   }
-  console.log(`[vault] hydrated ${loaded.length} keys` + (missing.length ? `; still missing: ${missing.join(',')}` : ''));
+  if (missing.length) {
+    const optional = missing.filter((key) => OPTIONAL_ROTATION_KEYS.has(key));
+    const required = missing.filter((key) => !OPTIONAL_ROTATION_KEYS.has(key));
+    const parts = [`[vault] hydrated ${loaded.length} keys`];
+    if (required.length) parts.push(`missing required/configured: ${required.join(',')}`);
+    if (optional.length) parts.push(`missing optional rotation slots: ${optional.join(',')}`);
+    console.log(parts.join('; '));
+  } else {
+    console.log(`[vault] hydrated ${loaded.length} keys`);
+  }
   return { loaded, skipped: missing };
 }
 
