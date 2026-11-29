@@ -18,8 +18,12 @@ const COPY = {
     loading: 'লোড হচ্ছে…',
     submit: 'লগইন',
     help: 'অ্যাক্সেস নেই? অ্যাকাউন্টের জন্য অ্যাডমিনের সাথে যোগাযোগ করুন।',
-    magic: 'ম্যাজিক লিংক পাঠান',
-    sent: 'সাইন-ইন লিংকের জন্য ইমেইল দেখুন।',
+    magic: 'ইমেইল OTP পাঠান',
+    sent: 'আপনার ইমেইলে ৬ সংখ্যার OTP পাঠানো হয়েছে।',
+    verify: 'OTP যাচাই করুন',
+    resend: 'আবার OTP পাঠান',
+    otp: '৬ সংখ্যার OTP',
+    invalidOtp: 'OTP সঠিক নয় বা মেয়াদ শেষ হয়েছে। আবার চেষ্টা করুন।',
   },
   en: {
     auth_unconfigured: 'Sign-in is not configured right now. Please contact an administrator.',
@@ -31,8 +35,12 @@ const COPY = {
     loading: 'Loading…',
     submit: 'Sign in',
     help: 'Need access? Contact an administrator to request an account.',
-    magic: 'Send magic link',
-    sent: 'Check your email for a sign-in link.',
+    magic: 'Send email OTP',
+    sent: 'A 6-digit OTP was sent to your email.',
+    verify: 'Verify OTP',
+    resend: 'Resend OTP',
+    otp: '6-digit OTP',
+    invalidOtp: 'The OTP is invalid or expired. Please try again.',
   },
 } as const;
 
@@ -43,6 +51,8 @@ function LoginForm() {
   const copy = COPY[locale];
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const router = useRouter();
@@ -52,11 +62,23 @@ function LoginForm() {
   const noticeKey = requestedNotice === 'auth_unconfigured' || requestedNotice === 'auth_unavailable'
     ? requestedNotice as NoticeKey
     : null;
-  const notice = noticeKey ? copy[noticeKey] : '';
+  const notice = requestedNotice ? (noticeKey ? copy[noticeKey] : copy.auth_unavailable) : '';
 
-  const handleMagicLink = async () => {
+  const handleSendOtp = async () => {
     setLoading(true); setError('');
-    try { const { error } = await createClient().auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectTo)}` } }); if (error) setError(copy.auth_unavailable); else setError(copy.sent); } catch { setError(copy.auth_unavailable); } finally { setLoading(false); }
+    try {
+      const { error } = await createClient().auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: false } });
+      if (error) setError(copy.auth_unavailable);
+      else { setOtpSent(true); setError(copy.sent); }
+    } catch { setError(copy.auth_unavailable); } finally { setLoading(false); }
+  };
+  const handleVerifyOtp = async () => {
+    setLoading(true); setError('');
+    try {
+      const { error } = await createClient().auth.verifyOtp({ email: email.trim(), token: otp.trim(), type: 'email' });
+      if (error) setError(copy.invalidOtp);
+      else { router.push(redirectTo); router.refresh(); }
+    } catch { setError(copy.invalidOtp); } finally { setLoading(false); }
   };
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -116,7 +138,20 @@ function LoginForm() {
             {loading ? copy.loading : copy.submit}
           </button>
         </form>
-        <button type="button" onClick={() => void handleMagicLink()} disabled={loading || !email.trim()} className="mt-3 w-full rounded-lg border border-blue-500 px-4 py-2 font-medium text-blue-600 disabled:opacity-50">{copy.magic}</button>
+        {!otpSent ? (
+          <button type="button" onClick={() => void handleSendOtp()} disabled={loading || !email.trim()} className="mt-3 w-full rounded-lg border border-blue-500 px-4 py-2 font-medium text-blue-600 disabled:opacity-50">
+            {copy.magic}
+          </button>
+        ) : (
+          <div className="mt-3 space-y-2">
+            <label htmlFor="otp" className="block text-sm font-medium text-neutral-700">{copy.otp}</label>
+            <input id="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required className="w-full rounded-lg border border-neutral-300 px-3 py-2 tracking-[0.35em]" value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} />
+            <button type="button" onClick={() => void handleVerifyOtp()} disabled={loading || otp.length !== 6} className="w-full rounded-lg bg-blue-600 px-4 py-2 font-medium text-white disabled:opacity-50">
+              {loading ? copy.loading : copy.verify}
+            </button>
+            <button type="button" onClick={() => void handleSendOtp()} disabled={loading} className="w-full text-sm underline disabled:opacity-50">{copy.resend}</button>
+          </div>
+        )}
         <div className="mt-4 flex justify-between text-sm"><a className="underline" href="/forgot-password">Forgot password?</a><a className="underline" href="/signup">Create account</a></div>
         <p className="mt-4 text-center text-sm text-neutral-500">{copy.help}</p>
       </div>
