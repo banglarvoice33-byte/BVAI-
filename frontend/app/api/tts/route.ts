@@ -67,6 +67,18 @@ function sarvamStream(text: string): Promise<AudioStreamResult> {
   });
 }
 
+async function sarvamRest(text: string): Promise<Buffer> {
+  const key = env('SARVAM_API_KEY', 'SARVAM_TTS_API_KEY', 'TTS_SARVAM_1');
+  if (!key) throw new Error('sarvam_not_configured');
+  if (text.length > 2500) throw new Error('sarvam_rest_text_too_long');
+  const response = await fetch('https://api.sarvam.ai/text-to-speech', { method: 'POST', headers: { 'api-subscription-key': key, 'content-type': 'application/json' }, body: JSON.stringify({ text, language_code: 'bn-IN', speaker: sarvamSpeaker(), model: 'bulbul:v4-flash', pace: 1, speech_sample_rate: 22050, output_audio_codec: 'mp3' }), signal: AbortSignal.timeout(25_000) });
+  if (!response.ok) throw new Error(`sarvam_rest_http_${response.status}`);
+  const payload = await response.json().catch(() => null) as { audios?: unknown[] } | null;
+  const audio = payload?.audios?.[0];
+  if (typeof audio !== 'string') throw new Error('sarvam_rest_audio_missing');
+  return assertAudio(Buffer.from(audio, 'base64'), 'sarvam');
+}
+
 async function google(text: string): Promise<Buffer> {
   const key = env('GOOGLE_TTS_API_KEY', 'GOOGLE_CLOUD_TTS_API_KEY'); if (!key) throw new Error('google_tts_not_configured');
   const response = await fetch(`https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(key)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ input: { text }, voice: { languageCode: 'bn-BD', name: env('GOOGLE_TTS_VOICE') || 'bn-IN-Wavenet-A' }, audioConfig: { audioEncoding: 'MP3', sampleRateHertz: 22050 } }), signal: AbortSignal.timeout(25_000) });
@@ -100,6 +112,9 @@ export async function POST(request: Request) {
   const startedAt = Date.now();
   try { const result = await sarvamStream(text); logProvider('sarvam', 'success', startedAt, result.firstByteMs); return new Response(result.body, { status: 200, headers: { 'content-type': 'audio/mpeg', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-tts-provider': 'sarvam', 'x-tts-first-byte-ms': String(result.firstByteMs) } }); }
   catch (error) { failures.push('sarvam'); logProvider('sarvam', 'failure', startedAt, null, error); }
+  const restStarted = Date.now();
+  try { const audio = await sarvamRest(text); const firstByteMs = Date.now() - restStarted; logProvider('sarvam_rest', 'success', restStarted, firstByteMs); return new Response(new Uint8Array(audio), { status: 200, headers: { 'content-type': 'audio/mpeg', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-tts-provider': 'sarvam', 'x-tts-first-byte-ms': String(firstByteMs) } }); }
+  catch (error) { failures.push('sarvam_rest'); logProvider('sarvam_rest', 'failure', restStarted, null, error); }
   const providers: Array<[string, () => Promise<Buffer>]> = [['google', () => google(text)], ['microsoft', () => microsoft(text)], ['edge', () => withRetries(() => edge(text), 3)], ['elevenlabs', () => elevenLabs(text)]];
   for (const [provider, synthesize] of providers) { const providerStarted = Date.now(); try { const audio = await synthesize(); const firstByteMs = Date.now() - providerStarted; logProvider(provider, 'success', providerStarted, firstByteMs); return new Response(new Uint8Array(audio), { status: 200, headers: { 'content-type': 'audio/mpeg', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-tts-provider': provider, 'x-tts-first-byte-ms': String(firstByteMs) } }); } catch (error) { failures.push(provider); logProvider(provider, 'failure', providerStarted, null, error); } }
   return NextResponse.json({ error: 'tts_unavailable', providers: failures }, { status: 503, headers: { 'cache-control': 'no-store' } });

@@ -29,6 +29,8 @@ describe('TTS Step 2 production contract', () => {
   it('uses the documented WebSocket and preserves fallback order', async () => {
     const route = await readFile(new URL('../app/api/tts/route.ts', import.meta.url), 'utf8');
     expect(route).toContain('wss://api.sarvam.ai/text-to-speech/ws');
+    expect(route).toContain("https://api.sarvam.ai/text-to-speech'");
+    expect(route.indexOf('sarvamRest')).toBeLessThan(route.indexOf("['google'"));
     expect(route.indexOf("['google'")).toBeLessThan(route.indexOf("['microsoft'"));
     expect(route.indexOf("['microsoft'")).toBeLessThan(route.indexOf("['edge'"));
     expect(route.indexOf("['edge'")).toBeLessThan(route.indexOf("['elevenlabs'"));
