@@ -18,7 +18,7 @@ import { synthesizeVoice, audioDuration, scrubSecrets } from './voice-captions.j
 import { buildNarration, contentKey, scriptHash, sourceNameBn, CTA } from './video-script.mjs';
 import { normalizeSpeechText as normalizeBanglaForTts } from './bangla-speech.mjs';
 import { candidates, download } from './media-sources.mjs';
-import { prepareFonts, renderBrandOverlay, renderHeadlineBig, renderHeadlineSmall, renderEndCard, renderCreditStrip, renderSegment, composeFinal, probeDuration, FONT_FAMILY } from './video-compose.mjs';
+import { prepareFonts, renderBrandOverlay, renderHeadlineBig, renderHeadlineSmall, renderEndCard, renderCreditStrip, renderSegment, composeFinal, planScenes, prepareSceneOverlays, renderScene, joinScenes, probeDuration, FONT_FAMILY } from './video-compose.mjs';
 import { inspectRender } from './upload-supabase-video.mjs';
 import { createRenderHeartbeat } from './render-heartbeat.mjs';
 import { buildProductionPlan, timelineFromVtt, renderSlotsFromTimeline } from './production-plan.mjs';
@@ -290,22 +290,35 @@ export async function renderClaim(db, claim, deps = {}) {
     // Grapheme/safe-zone check of the burned-in captions: BVAI_CAPTION_QC=shadow (default, log + record) | enforce | off.
     plan.caption_qc = captionGuard(fs.readFileSync(png('voice.ass'), 'utf8'), { log });
 
+    // VIDEO_COMPOSE_MODE=scene (default): every scene is encoded once with overlays + burned captions drawn in, and the master is a
+    // stream-copy join (low memory/CPU, one video generation). legacy: previous two-encode path, kept as an instant rollback.
+    const composeMode = String(process.env.VIDEO_COMPOSE_MODE || 'scene').trim().toLowerCase();
+    if (!['scene', 'legacy'].includes(composeMode)) throw new Error('VIDEO_COMPOSE_MODE must be scene or legacy');
+    const finalFile = png('final_output.mp4');
+    const overlayFiles = { brand: png('brand.png'), headBig: png('head_big.png'), headSmall: png('head_small.png'), endCard: png('end.png') };
     const segments = [];
+    const scenePlan = composeMode === 'scene' ? planScenes(durations.slice(0, count), total) : null;
     for (let i = 0; i < count; i++) {
       const asset = assignments[i].asset;
       renderCreditStrip(png(`credit${i}.png`), creditLine(asset), env);
       const out = png(`seg-${i}.mp4`);
       log(`   Segment ${i + 1}/${count}: ${asset?.kind || 'brand'} (${durations[i].toFixed(1)} s)`);
-      await renderSegment({ kind: asset ? asset.kind : 'brand', file: asset?.file, duration: durations[i], creditPng: png(`credit${i}.png`), outFile: out, env, signal: heartbeat.signal });
+      if (scenePlan) {
+        const sceneOverlays = await prepareSceneOverlays({ jobDir, scene: scenePlan[i], creditPng: png(`credit${i}.png`), overlays: overlayFiles, total, env, signal: heartbeat.signal });
+        await renderScene({ kind: asset ? asset.kind : 'brand', file: asset?.file, scene: scenePlan[i], overlays: sceneOverlays, assFile: png('voice.ass'), fontsDir, jobDir, outFile: out, env, signal: heartbeat.signal });
+      } else {
+        await renderSegment({ kind: asset ? asset.kind : 'brand', file: asset?.file, duration: durations[i], creditPng: png(`credit${i}.png`), outFile: out, env, signal: heartbeat.signal });
+      }
       segments.push(out);
       await beat();
     }
-    const finalFile = png('final_output.mp4');
-    log('   Final composition + two-pass audio normalization...');
-    await composeFinal({
-      jobDir, segments, audioPath: voice.audioPath, assFile: png('voice.ass'), fontsDir, total, outFile: finalFile, env, signal: heartbeat.signal,
-      overlays: { brand: png('brand.png'), headBig: png('head_big.png'), headSmall: png('head_small.png'), endCard: png('end.png') },
-    });
+    if (scenePlan) {
+      log('   Joining scenes (stream copy) + two-pass audio normalization...');
+      await joinScenes({ jobDir, segments, audioPath: voice.audioPath, total, outFile: finalFile, env, signal: heartbeat.signal });
+    } else {
+      log('   Final composition + two-pass audio normalization...');
+      await composeFinal({ jobDir, segments, audioPath: voice.audioPath, assFile: png('voice.ass'), fontsDir, total, outFile: finalFile, env, signal: heartbeat.signal, overlays: overlayFiles });
+    }
 
     await beat(); // Fence a stale worker before it can produce a ready-to-publish manifest.
     const renderSeconds = probeDuration(finalFile);

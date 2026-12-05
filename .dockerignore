@@ -12,3 +12,23 @@ backup/
 temp_assets/
 logs/
 verification/
+
+# Render image = video renderer only (see Dockerfile). Keep the build context small; none of these are COPY'd.
+frontend/node_modules
+frontend/.next
+mobile_monorepo
+android_keystore
+termux-recovery
+video_distribution_legacy_tests
+apps
+archive
+docs
+deploy
+ops
+packages
+src
+supabase
+tests
+worker
+scripts/pipeline/tests
+scripts/pipeline/verification

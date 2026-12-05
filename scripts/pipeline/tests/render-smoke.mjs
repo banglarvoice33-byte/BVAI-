@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { prepareFonts, renderBrandOverlay, renderHeadlineBig, renderHeadlineSmall, renderEndCard, renderCreditStrip, renderSegment, composeFinal, FONT_FAMILY } from '../video-compose.mjs';
+import { prepareFonts, renderBrandOverlay, renderHeadlineBig, renderHeadlineSmall, renderEndCard, renderCreditStrip, renderSegment, composeFinal, planScenes, prepareSceneOverlays, renderScene, joinScenes, FONT_FAMILY } from '../video-compose.mjs';
 import { inspectRender } from '../upload-supabase-video.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -49,19 +49,25 @@ try {
     { kind: 'brand', file: null, credit: 'credit1.png', d: 14 },
   ];
   const segments = [];
+  const overlays = { brand: path.join(jobDir, 'brand.png'), headBig: path.join(jobDir, 'head_big.png'), headSmall: path.join(jobDir, 'head_small.png'), endCard: path.join(jobDir, 'end.png') };
+  // VIDEO_COMPOSE_MODE mirrors generate-video.js: scene (default, encode each scene once + stream-copy join) or legacy.
+  const mode = String(process.env.VIDEO_COMPOSE_MODE || 'scene').trim().toLowerCase();
+  const plan = planScenes(slots.map((s) => s.d), total);
+  stage(`Compose mode: ${mode}`);
   for (const [i, s] of slots.entries()) {
     const out = path.join(jobDir, `seg-${i}.mp4`);
     stage(`Rendering segment ${i + 1}/${slots.length}: ${s.kind}`);
-    await renderSegment({ kind: s.kind, file: s.file, duration: s.d, creditPng: path.join(jobDir, s.credit), outFile: out, env });
+    if (mode === 'scene') {
+      const sceneOverlays = await prepareSceneOverlays({ jobDir, scene: plan[i], creditPng: path.join(jobDir, s.credit), overlays, total, env });
+      await renderScene({ kind: s.kind, file: s.file, scene: plan[i], overlays: sceneOverlays, assFile: path.join(jobDir, 'voice.ass'), fontsDir, jobDir, outFile: out, env });
+    } else await renderSegment({ kind: s.kind, file: s.file, duration: s.d, creditPng: path.join(jobDir, s.credit), outFile: out, env });
     segments.push(out);
   }
   const out = path.join(jobDir, 'final_output.mp4');
   stage('Composing final master and normalizing narration');
-  const composition = await composeFinal({
-    jobDir, segments, audioPath: path.join(jobDir, 'voice.mp3'), assFile: path.join(jobDir, 'voice.ass'), fontsDir,
-    overlays: { brand: path.join(jobDir, 'brand.png'), headBig: path.join(jobDir, 'head_big.png'), headSmall: path.join(jobDir, 'head_small.png'), endCard: path.join(jobDir, 'end.png') },
-    total, outFile: out, env,
-  });
+  const composition = mode === 'scene'
+    ? await joinScenes({ jobDir, segments, audioPath: path.join(jobDir, 'voice.mp3'), total, outFile: out, env })
+    : await composeFinal({ jobDir, segments, audioPath: path.join(jobDir, 'voice.mp3'), assFile: path.join(jobDir, 'voice.ass'), fontsDir, overlays, total, outFile: out, env });
   stage('Checking metadata, caption sidecar, full decode and encoded loudness');
   const meta = inspectRender({
     article_id: '00000000-0000-4000-8000-000000000001', job_id: jobId, claim_token: '00000000-0000-4000-8000-000000000003',

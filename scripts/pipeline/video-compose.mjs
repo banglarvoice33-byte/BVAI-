@@ -112,10 +112,25 @@ function threads() {
   if (!Number.isInteger(value) || value < 1 || value > 16) throw new Error('VIDEO_THREADS must be an integer from 1 to 16');
   return String(value);
 }
-function encoderArgs() {
+export function encoderArgs() {
   const preset = process.env.VIDEO_X264_PRESET || process.env.VIDEO_ENCODER_PRESET || process.env.VIDEO_PRESET || 'veryfast';
   if (!['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'].includes(preset)) throw new Error('Invalid x264 preset');
-  return ['-c:v', 'libx264', '-preset', preset, '-crf', '21', '-threads', threads(), '-r', String(FPS), ...MASTER_COLOR_ARGS];
+  // Optional low-memory/size profile (unset = unchanged behaviour). Lookahead and B-frame buffers are whole 1080x1920 frames,
+  // which is what pushes a 512 MB instance over its limit; a VBV cap keeps the master far below the 100 MiB upload bound.
+  const crf = Number(process.env.VIDEO_CRF || 21);
+  if (!Number.isInteger(crf) || crf < 16 || crf > 32) throw new Error('VIDEO_CRF must be an integer from 16 to 32');
+  const extra = [];
+  const params = String(process.env.VIDEO_X264_PARAMS || '').trim();
+  if (params) {
+    if (!/^[a-z0-9_.-]+=[a-z0-9_.-]+(:[a-z0-9_.-]+=[a-z0-9_.-]+)*$/i.test(params)) throw new Error('VIDEO_X264_PARAMS must be colon-separated key=value pairs');
+    extra.push('-x264-params', params);
+  }
+  if (process.env.VIDEO_MAXRATE_KBPS) {
+    const kbps = Number(process.env.VIDEO_MAXRATE_KBPS);
+    if (!Number.isInteger(kbps) || kbps < 500 || kbps > 50000) throw new Error('VIDEO_MAXRATE_KBPS must be an integer from 500 to 50000');
+    extra.push('-maxrate', `${kbps}k`, '-bufsize', `${kbps * 2}k`);
+  }
+  return ['-c:v', 'libx264', '-preset', preset, '-crf', String(crf), ...extra, '-threads', threads(), '-r', String(FPS), ...MASTER_COLOR_ARGS];
 }
 const execFileAsync = promisify(execFile);
 const run = (args, opts = {}) => execFileAsync('ffmpeg', ['-nostdin', '-y', '-hide_banner', '-v', 'error',
@@ -197,6 +212,153 @@ export async function composeFinal({ jobDir, segments, audioPath, assFile, overl
     fs.renameSync(pending, outFile);
   } finally { fs.rmSync(pending, { force: true }); }
   return { measured, burnCaptions };
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * Scene-once rendering: draw everything into each scene a single time, then join with a stream copy.
+ *
+ * The legacy path (renderSegment + composeFinal) encodes every frame twice (scene, then the whole master with overlays and
+ * captions) and, in the master pass, decodes four full-frame PNGs again for every output frame (`-loop 1`). On the 512 MB /
+ * 0.15 CPU Render instance that is both the memory peak and most of the CPU. Here each scene is encoded ONCE at the final
+ * encoder settings with its overlays and burned captions drawn in (timestamps are shifted to the master timeline so the one
+ * ASS file and the overlay windows stay valid), the master is `concat -c copy`, and only the audio is encoded at the end.
+ * Same scene sizes, frame rate and encoder settings everywhere is what makes the stream copy safe.
+ * ------------------------------------------------------------------------------------------------------------- */
+export const HEADLINE_BIG_SECONDS = 5;
+const SAFE_NAME = /^[a-zA-Z0-9_.-]+$/;
+const BACKDROP_DIV = 4; // blurred backdrop drawn at 1/4 size, then scaled up: same look, a fraction of the memory and CPU
+
+/** Whole-frame scene boundaries. Rounding each cut (not each duration) keeps captions locked to the narration. */
+export function planScenes(durations, total) {
+  validDuration(total);
+  if (!Array.isArray(durations) || !durations.length || durations.some((d) => !Number.isFinite(d) || d <= 0)) throw new Error('Scene durations must be positive numbers');
+  const totalFrames = Math.round(total * FPS);
+  if (totalFrames < durations.length) throw new Error('Fewer frames than scenes');
+  const scenes = []; let prev = 0; let acc = 0;
+  durations.forEach((duration, index) => {
+    acc += duration;
+    const remaining = durations.length - 1 - index;
+    const end = remaining === 0 ? totalFrames : Math.min(totalFrames - remaining, Math.max(prev + 1, Math.round(acc * FPS)));
+    scenes.push({ index, startFrame: prev, frames: end - prev, start: prev / FPS, end: end / FPS });
+    prev = end;
+  });
+  return scenes;
+}
+
+/** Time slices of the master with the layer stack the legacy final pass drew in each (brand, headline, end card). */
+export function overlayWindows(total) {
+  validDuration(total);
+  const endStart = Math.max(0, total - END_CARD_SECONDS);
+  const cuts = [...new Set([0, HEADLINE_BIG_SECONDS, endStart, total].filter((t) => t >= 0 && t <= total))].sort((a, b) => a - b);
+  const windows = [];
+  for (let i = 0; i < cuts.length - 1; i++) {
+    const from = cuts[i]; const to = cuts[i + 1];
+    if (to - from <= 1e-9) continue;
+    const layers = ['brand', from < HEADLINE_BIG_SECONDS ? 'headBig' : 'headSmall'];
+    if (from >= endStart - 1e-9) layers.push('endCard');
+    windows.push({ from, to, layers });
+  }
+  return windows;
+}
+
+function insideJobDir(jobDir, ...files) {
+  for (const file of files) {
+    if (path.dirname(path.resolve(file)) !== path.resolve(jobDir)) throw new Error('Composition inputs and output must be inside the job directory');
+    // These local basenames are embedded in concat/filter syntax, not shell syntax.
+    if (!SAFE_NAME.test(path.basename(file))) throw new Error('Unsafe composition filename');
+  }
+}
+
+/** Flatten a stack of full-frame RGBA layers into one PNG, once, so the encoder blends one overlay per frame instead of four. */
+async function compositeLayers(files, outFile, { env, signal }) {
+  if (files.length === 1) { fs.copyFileSync(files[0], outFile); return; }
+  let label = '[0:v]'; const parts = [];
+  for (let i = 1; i < files.length; i++) {
+    const next = i === files.length - 1 ? '[out]' : `[o${i}]`;
+    parts.push(`${label}[${i}:v]overlay=0:0:format=auto${next}`);
+    label = next;
+  }
+  await run([...files.flatMap((f) => ['-i', f]), '-filter_complex', parts.join(';'), '-map', '[out]', '-frames:v', '1', '-update', '1', '-pix_fmt', 'rgba', outFile], { env, signal });
+}
+
+/** The overlay PNGs a scene needs: credit strip under brand/headline/end card, one flattened PNG per window the scene touches. */
+export async function prepareSceneOverlays({ jobDir, scene, creditPng, overlays, total, env, signal }) {
+  const windows = overlayWindows(total);
+  const out = [];
+  for (const [w, win] of windows.entries()) {
+    if (win.to <= scene.start + 1e-9 || win.from >= scene.end - 1e-9) continue;
+    const file = path.join(jobDir, `ov-${scene.index}-${w}.png`);
+    insideJobDir(jobDir, creditPng, file, ...win.layers.map((name) => overlays[name]));
+    await compositeLayers([creditPng, ...win.layers.map((name) => overlays[name])], file, { env, signal });
+    // The last window must outlive the final frame even when the frame grid rounds past `total`.
+    out.push({ file, from: win.from, to: w === windows.length - 1 ? total + 1 : win.to });
+  }
+  return out;
+}
+
+/** One scene -> one finished MP4 at the master settings: backdrop, push-in, overlays and burned captions drawn once. */
+export async function renderScene({ kind, file, scene, overlays, assFile, fontsDir, jobDir, outFile, env, signal }) {
+  if (!['image', 'video', 'brand'].includes(kind)) throw new Error('Unsupported segment kind');
+  if (!scene || !Number.isInteger(scene.frames) || scene.frames < 1 || !Number.isInteger(scene.startFrame) || scene.startFrame < 0) throw new Error('Scene must contain at least one whole frame');
+  if (path.extname(outFile) !== '.mp4') throw new Error('Scene output must be an MP4');
+  if (!Array.isArray(overlays)) throw new Error('Scene overlays required');
+  insideJobDir(jobDir, assFile, outFile, ...overlays.map((o) => o.file));
+  if (path.dirname(path.resolve(fontsDir)) !== path.resolve(jobDir) || !SAFE_NAME.test(path.basename(fontsDir))) throw new Error('Unsafe fonts directory');
+  if (kind !== 'brand' && !file) throw new Error('Scene media file required');
+  // Refuse a silent degradation to captionless publication when complex shaping is unavailable.
+  if (!assComplexShapingSupported()) throw new Error('Bengali captions require FFmpeg with libass shaping=complex; upgrade FFmpeg before rendering');
+  const d = (scene.frames / FPS).toFixed(6);
+  const qw = W / BACKDROP_DIV; const qh = H / BACKDROP_DIV;
+  // Stills are decoded once and held with `loop` (the skill-recommended way); `-loop 1` would decode the picture for every frame.
+  const input = kind === 'image' ? ['-framerate', String(FPS), '-i', file]
+    : kind === 'video' ? ['-threads', '1', '-stream_loop', '-1', '-i', file]
+      // A smooth gradient is drawn at 1/4 size and scaled up: indistinguishable, and ~40% less memory/CPU than full size.
+      : ['-f', 'lavfi', '-i', `gradients=s=${qw}x${qh}:c0=0x0b1f3a:c1=0x6e0f2b:x0=0:y0=0:x1=${qw}:y1=${qh}:speed=0.015:rate=${FPS}`];
+  const hold = kind === 'image' ? ',loop=-1:1' : '';
+  const sar = `scale=w='max(2,trunc(iw*sar/2)*2)':h=ih,setsar=1,${MASTER_VIDEO_FILTER},split=2[bgsrc][fgsrc];`;
+  const base = kind === 'brand'
+    ? `[0:v]scale=${W}:${H}:flags=bilinear,${MASTER_VIDEO_FILTER}[m0];`
+    : `[0:v]${kind === 'video' ? `fps=${FPS},` : ''}setpts=PTS-STARTPTS,${sar}`
+    + `[bgsrc]scale=${qw}:${qh}:force_original_aspect_ratio=increase,crop=${qw}:${qh},boxblur=10:3,eq=brightness=-0.16:saturation=0.9,scale=${W}:${H}:flags=bilinear${hold}[bg];`
+    + `[fgsrc]scale=${W}:${H}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1${hold},`
+    + `scale=w='max(2,trunc(iw*(0.94+0.06*t/${d})/2)*2)':h='max(2,trunc(ih*(0.94+0.06*t/${d})/2)*2)':eval=frame[fg];`
+    + `[bg][fg]overlay=x='(W-w)/2':y='(H-h)/2':shortest=1[m0];`;
+  // Shift to master time so the overlay windows and the single ASS file apply unchanged, then restart at zero for the encoder.
+  let chain = `${base}[m0]setpts=PTS+${scene.start.toFixed(6)}/TB[a0]`;
+  overlays.forEach((o, i) => {
+    chain += `;[a${i}][${i + 1}:v]overlay=0:0:format=auto:enable='gte(t,${o.from.toFixed(3)})*lt(t,${o.to.toFixed(3)})'[a${i + 1}]`;
+  });
+  chain += `;[a${overlays.length}]ass=filename=${path.basename(assFile)}:fontsdir=${path.basename(fontsDir)}:shaping=complex,setpts=PTS-STARTPTS,${MASTER_VIDEO_FILTER}[out]`;
+  const pending = path.join(jobDir, `${path.basename(outFile, '.mp4')}.partial.mp4`);
+  try {
+    await run([...input, ...overlays.flatMap((o) => ['-i', path.basename(o.file)]),
+      '-filter_complex', chain, '-map', '[out]', '-frames:v', String(scene.frames),
+      ...encoderArgs(), '-an', path.basename(pending)], { env, cwd: jobDir, signal });
+    fs.renameSync(pending, outFile); // never expose a short file left by a stopped encoder
+  } finally { fs.rmSync(pending, { force: true }); }
+}
+
+/** Master = stream-copy concat of the finished scenes + the two-pass loudness-normalised AAC track. No video re-encode. */
+export async function joinScenes({ jobDir, segments, audioPath, total, outFile, env, signal }) {
+  validDuration(total);
+  if (path.extname(outFile) !== '.mp4') throw new Error('Final output must be an MP4');
+  if (!Array.isArray(segments) || !segments.length) throw new Error('At least one rendered segment required');
+  insideJobDir(jobDir, ...segments, audioPath, outFile);
+  const list = path.join(jobDir, 'segments.txt');
+  fs.writeFileSync(list, segments.map((s) => `file '${path.basename(s).replace(/'/g, "'\\''")}'`).join('\n'));
+  // Measure on the exact channel layout/sample rate that ships: mono->stereo adds ~3 LU.
+  const stereo = path.join(jobDir, 'voice_stereo.wav');
+  await run(['-i', audioPath, '-vn', '-ac', '2', '-ar', '48000', stereo], { env, signal });
+  const measured = await measureAudioAsync(stereo, undefined, { signal });
+  const pending = path.join(jobDir, `${path.basename(outFile, '.mp4')}.partial.mp4`);
+  try {
+    await run(['-f', 'concat', '-safe', '0', '-i', path.basename(list), '-i', path.basename(stereo),
+      '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
+      '-filter:a', `${loudnormFilter(measured)},aresample=48000,apad=whole_dur=${total.toFixed(3)}`,
+      '-t', total.toFixed(3), '-movflags', '+faststart', '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2', path.basename(pending)], { env, cwd: jobDir, signal });
+    fs.renameSync(pending, outFile);
+  } finally { fs.rmSync(pending, { force: true }); }
+  return { measured, burnCaptions: true, mode: 'scene' };
 }
 
 export function probeDuration(file) {
