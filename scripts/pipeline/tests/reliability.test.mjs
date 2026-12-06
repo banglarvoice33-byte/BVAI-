@@ -51,6 +51,8 @@ test('Targets disabled by default, explicit account required and unsupported pla
   assert.throws(()=>deliveryTargets({VIDEO_DELIVERY_PLATFORMS:'x'}),/Unsupported/);
   assert.throws(()=>deliveryTargets({VIDEO_DELIVERY_PLATFORMS:'youtube'}),/YOUTUBE_CHANNEL/);
   assert.equal(deliveryTargets({VIDEO_DELIVERY_PLATFORMS:'youtube,youtube',YOUTUBE_CHANNEL_ID:'UCabc'}).length,1);
+  assert.deepEqual(deliveryTargets({VIDEO_DELIVERY_PLATFORMS:'youtube',YOUTUBE_CHANEL_ID:'UCabc'}),[{platform:'youtube',account_id:'UCabc'}]);
+  assert.equal(deliveryTargets({VIDEO_DELIVERY_PLATFORMS:'youtube',YOUTUBE_CHANNEL_ID:'UCgood',YOUTUBE_CHANEL_ID:'UCtypo'})[0].account_id,'UCgood');
 });
 test('Ambiguous side effects go to reconciliation, never automatic fresh upload',()=>{
   assert.equal(failureStatus(new DeliveryError('timeout',{ambiguous:true}),{}),'needs_reconciliation');

@@ -16,7 +16,8 @@ export function deliveryTargets(env=process.env) {
   };
   return platforms.map(platform=>{
     if(!keys[platform])throw new Error('Unsupported video delivery platform: '+platform);
-    const account_id=env[keys[platform]];
+    // Render's env was saved as YOUTUBE_CHANEL_ID (one N); accept it until the variable is renamed.
+    const account_id=env[keys[platform]] || (platform==='youtube' ? env.YOUTUBE_CHANEL_ID : undefined);
     if(!account_id || !/^[a-zA-Z0-9_-]+$/.test(account_id))throw new Error('Configure '+keys[platform]);
     return {platform,account_id};
   });

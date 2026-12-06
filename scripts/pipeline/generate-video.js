@@ -39,7 +39,8 @@ const useAgnesVisuals = () => String(process.env.VIDEO_VISUAL_PROVIDER || 'licen
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TMP = path.join(HERE, '..', '..', 'temp_assets');
-export const LIMITS = Object.freeze({ minAudio: 34, retryBelow: 38, maxAudio: 112, minTotal: 40.6, tail: 1.2, maxClaims: 4 });
+// One news item = 40–45 s of finished video: narration 38.8–43.8 s plus the 1.2 s tail.
+export const LIMITS = Object.freeze({ minAudio: 38.8, retryBelow: 38.8, maxAudio: 43.8, minTotal: 40.6, tail: 1.2, maxClaims: 4 });
 const PROVIDER_LABEL = { 'wikimedia-commons': 'Wikimedia Commons', nasa: 'NASA', pixabay: 'Pixabay', pexels: 'Pexels' };
 
 class SkipArticle extends Error { constructor(message) { super(message); this.skip = true; } }
@@ -61,7 +62,7 @@ export function planSlots(total, mediaCount) {
 async function makeVoice(article, jobDir, beat, tts = synthesizeVoice, signal) {
   const audioPath = path.join(jobDir, 'voice.mp3');
   const subPath = path.join(jobDir, 'voice.vtt');
-  let target = Number(process.env.VIDEO_TARGET_CHARS || 900);
+  let target = Number(process.env.VIDEO_TARGET_CHARS || 480); // ~41 s at the 11.8 chars/s measured on Sarvam; retries re-aim from the measured rate
   let last;
   for (let attempt = 1; attempt <= 3; attempt++) {
     const narration = await generateScript(article, { targetChars: target, signal });
@@ -76,7 +77,7 @@ async function makeVoice(article, jobDir, beat, tts = synthesizeVoice, signal) {
     const tooLong = seconds > LIMITS.maxAudio;
     if (!tooShort && !tooLong) break;
     const perSecond = narration.script.length / seconds;
-    target = tooLong ? Math.floor(perSecond * 95) : Math.ceil(perSecond * 52);
+    target = Math.round(perSecond * (LIMITS.minAudio + LIMITS.maxAudio) / 2); // aim at the middle of the window using the measured speech rate
   }
   if (last.seconds < LIMITS.minAudio) throw new SkipArticle(`article_too_short_for_video (${last.seconds.toFixed(1)} s of narration)`);
   if (last.seconds > LIMITS.maxAudio) throw new Error(`narration_too_long (${last.seconds.toFixed(1)} s)`);

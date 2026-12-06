@@ -22,6 +22,17 @@ test('narration budget cuts at sentence boundaries and reports whether the whole
   assert.ok(short.sentences.slice(1).every((s) => /[।!?]$/.test(s)));
   assert.equal(buildNarration(article, { targetChars: 5000 }).usedAll, true);
 });
+test('tight budget keeps the lead, then fact sentences, drops plain context, and keeps article order',()=>{
+  const filler = (n) => `অনুষ্ঠানের পরিবেশ নিয়ে সংশ্লিষ্ট মহলে ${'দীর্ঘ আলোচনা চলছে '.repeat(n)}।`;
+  const a = { title_bn:'নতুন সেতু চালু', content_bn:['প্রথম অনুচ্ছেদে সেতু চালুর খবর জানানো হয়েছে।', filler(4), 'এতে ১২০ কোটি টাকা ব্যয় হয়েছে।', filler(4)].join(' ') };
+  const all = buildNarration(a, { targetChars: 5000 });
+  assert.equal(all.usedAll, true);
+  const cut = buildNarration(a, { targetChars: all.chars - 40 });
+  assert.equal(cut.usedAll, false);
+  assert.ok(cut.script.includes('প্রথম অনুচ্ছেদে') && cut.script.includes('১২০ কোটি'), 'lead and the figure sentence survive');
+  assert.ok(cut.script.indexOf('প্রথম অনুচ্ছেদে') < cut.script.indexOf('১২০ কোটি'), 'article order is kept');
+  assert.ok(cut.sentences.length < all.sentences.length);
+});
 test('TTS chunks preserve spaces and keep every word within the bound',()=>{
   const original = 'বাংলা সংবাদ বিশ্বের খবর '.repeat(70).trim();
   const chunks = splitText(original);

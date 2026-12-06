@@ -1,0 +1,6 @@
+cd ~/BVAI-
+unzip -o ~/storage/downloads/bvai-patch-20261206.zip -d ~/BVAI-
+git rm -f video-renderer.Dockerfile
+git add -A
+git commit -m "Strict 40-45s timing, fact-first trim, TTS breaker+retry+Google fallback, YouTube channel env alias, wake-cron migration, drop broken Dockerfile"
+git push origin main

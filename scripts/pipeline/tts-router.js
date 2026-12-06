@@ -14,6 +14,34 @@ function getKeys(prefix, count) {
 }
 
 
+// Circuit breaker: after TTS_BREAKER_FAILS consecutive failures a provider/key is skipped for TTS_BREAKER_COOLDOWN_SEC, so one
+// dead provider cannot burn a 90 s timeout on every chunk of every attempt. State lives for one process (one render run).
+const breaker = new Map();
+const num = (name, fallback) => { const v = Number(process.env[name]); return Number.isFinite(v) && v >= 0 ? v : fallback; };
+const breakerId = (a) => `${a.provider}#${a.index ?? 0}`;
+export function resetTtsBreakers() { breaker.clear(); }
+function isOpen(a, now = Date.now()) { const st = breaker.get(breakerId(a)); return Boolean(st && st.openUntil > now); }
+function recordFailure(a, now = Date.now()) {
+  const st = breaker.get(breakerId(a)) || { fails: 0, openUntil: 0 };
+  st.fails += 1;
+  if (st.fails >= num('TTS_BREAKER_FAILS', 2)) { st.openUntil = now + num('TTS_BREAKER_COOLDOWN_SEC', 600) * 1000; st.fails = 0; }
+  breaker.set(breakerId(a), st);
+}
+const recordSuccess = (a) => breaker.delete(breakerId(a));
+
+// Retry only errors that can clear by themselves (429/5xx/network/timeout); a 400/401/403 goes straight to the next provider.
+const TRANSIENT = /\b(429|5\d\d)\b|timeout|timed out|aborted|fetch failed|ECONN|ETIMEDOUT|ENOTFOUND/i;
+async function withRetry(fn, text, a) {
+  const retries = num('TTS_RETRIES', 1);
+  for (let n = 0; ; n += 1) {
+    try { return await fn(text, a); }
+    catch (e) {
+      if (n >= retries || !TRANSIENT.test(String(e?.message))) throw e;
+      await new Promise((resolve) => setTimeout(resolve, num('TTS_RETRY_BACKOFF_MS', 400) * (n + 1)));
+    }
+  }
+}
+
 
 async function tryEdgeTTS(text) {
   const { execFile } = await import('child_process');
@@ -61,15 +89,15 @@ export function splitText(text, limit = 450) {
 }
 
 
-async function trySarvam(text, keyObj) {
+async function chunkedAudio(text, one, keyObj, tag) {
   const chunks = splitText(text);
-  if (chunks.length === 1) return trySarvamSingle(chunks[0], keyObj);
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sarvam-'));
+  if (chunks.length === 1) return one(chunks[0], keyObj);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `${tag}-`));
   try {
     const files = [];
     for (let i = 0; i < chunks.length; i++) {
       const f = path.join(tmpDir, `c${i}.mp3`);
-      fs.writeFileSync(f, await trySarvamSingle(chunks[i], keyObj)); files.push(f);
+      fs.writeFileSync(f, await one(chunks[i], keyObj)); files.push(f);
     }
     const list = path.join(tmpDir, 'list.txt');
     fs.writeFileSync(list, files.map(f => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'));
@@ -78,6 +106,26 @@ async function trySarvam(text, keyObj) {
     return fs.readFileSync(out);
   } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
 }
+
+const trySarvam = (text, keyObj) => chunkedAudio(text, trySarvamSingle, keyObj, 'sarvam');
+
+// Google Cloud Text-to-Speech REST (texttospeech.googleapis.com/v1/text:synthesize). Bengali exists only as bn-IN
+// (voices bn-IN-Standard/Wavenet/Chirp3-HD); there is no bn-BD. Needs an API key in TTS_GOOGLE_1.
+async function tryGoogleSingle(text, keyObj) {
+  const res = await fetch('https://texttospeech.googleapis.com/v1/text:synthesize', {
+    method: 'POST',
+    headers: { 'X-Goog-Api-Key': keyObj.key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ input: { text }, voice: { languageCode: 'bn-IN', name: process.env.GOOGLE_TTS_VOICE || 'bn-IN-Wavenet-B' }, audioConfig: { audioEncoding: 'MP3' } }),
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!res.ok) { const eb = await res.text().catch(() => ''); throw new Error(`Google TTS ${res.status} ${eb.slice(0, 200)}`); }
+  const data = await res.json();
+  if (!data?.audioContent) throw new Error('Google TTS no audio');
+  const buf = Buffer.from(data.audioContent, 'base64');
+  if (buf.length < 256) throw new Error('Google TTS empty audio');
+  return buf;
+}
+const tryGoogle = (text, keyObj) => chunkedAudio(text, tryGoogleSingle, keyObj, 'google');
 
 async function trySonexLabs(text, keyObj) {
   const res = await fetch('https://api.sonexlabs.com/v1/text-to-speech', {
@@ -133,11 +181,14 @@ export async function synthesizeVoiceRouted(text, opts = {}) {
     ...getKeys('TTS_SONEXLABS', 3).map(k => ({ provider: 'sonexLabs', ...k, fn: trySonexLabs })),
     ...getKeys('TTS_CARTESIA', 2).map(k => ({ provider: 'cartesia', ...k, fn: tryCartesia })),
     { provider: 'edgeTTS', fn: tryEdgeTTS },
+    ...getKeys('TTS_GOOGLE', 2).map(k => ({ provider: 'google', ...k, fn: tryGoogle })),
   ];
-  let lastErr = null;
+  let lastErr = null; let skipped = 0;
   for (const a of attempts) {
+    if (isOpen(a)) { skipped += 1; console.warn(`[tts-router] ${breakerId(a)} skipped: circuit open`); continue; }
     try {
-      const buf = await a.fn(text, a);
+      const buf = a.provider === 'edgeTTS' ? await a.fn(text, a) : await withRetry(a.fn, text, a); // edge-tts already retries 3x itself
+      recordSuccess(a);
       if (opts.outFile) {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tts-normalize-'));
         try {
@@ -147,9 +198,10 @@ export async function synthesizeVoiceRouted(text, opts = {}) {
       }
       return { audio: opts.outFile ? fs.readFileSync(opts.outFile) : buf, provider: a.provider, keyIndex: a.index, chars: text.length };
     } catch (e) {
-      console.warn(`[tts-router] ${a.provider}#${a.index} failed: ${e.message}`);
+      recordFailure(a);
+      console.warn(`[tts-router] ${breakerId(a)} failed: ${e.message}`);
       lastErr = e;
     }
   }
-  throw lastErr || new Error('No TTS provider available');
+  throw lastErr || new Error(skipped ? 'All TTS providers unavailable (circuit open)' : 'No TTS provider available');
 }

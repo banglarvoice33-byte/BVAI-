@@ -98,6 +98,9 @@ export function scriptHash(script) {
   return createHash('sha256').update(String(script).normalize('NFC')).digest('hex');
 }
 
+// Heuristic carriers of the news facts: figures and dates (what/when), attribution (who said it), place markers (where).
+const FACT_CUE = /[0-9০-৯]|জানুয়ারি|ফেব্রুয়ারি|মার্চ|এপ্রিল|জুন|জুলাই|আগস্ট|সেপ্টেম্বর|অক্টোবর|নভেম্বর|ডিসেম্বর|(?:সোম|মঙ্গল|বুধ|বৃহস্পতি|শুক্র|শনি|রবি)বার|বলেছেন|জানিয়েছেন|জানিয়েছে|জানান|বলেন|অনুযায়ী|সূত্রে|এলাকায়|জেলায়|উপজেলায়|শহরে|রাজধানী/;
+
 /**
  * @returns {{script:string, sentences:string[], usedAll:boolean, chars:number}}
  * targetChars is the body budget; the headline and closing line are always included; the source is shown on screen only.
@@ -110,13 +113,17 @@ export function buildNarration(article, { targetChars = 900 } = {}) {
   const body = pool.filter((s) => norm(s) !== headlineKey && !norm(s).startsWith(headlineKey));
   const lead = headline + '।';
   const tail = CTA; // source name is shown on screen only, never spoken
-  const chosen = [];
+  // Trim order when the budget is tight: lead sentence first, then sentences that carry who/what/when/where, then optional context.
+  // Sentences are only ever dropped, never reworded, and the spoken order stays the article's own order.
+  const order = body.map((text, i) => ({ text, i, rank: i === 0 ? 0 : FACT_CUE.test(text) ? 1 : 2 })).sort((a, b) => a.rank - b.rank || a.i - b.i);
+  const picked = new Set();
   let chars = lead.length + tail.length + 2;
   let usedAll = true;
-  for (const sentence of body) {
-    if (chosen.length >= 2 && chars + sentence.length + 1 > targetChars) { usedAll = false; break; }
-    chosen.push(sentence); chars += sentence.length + 1;
+  for (const { text, i } of order) {
+    if (picked.size < 2 || chars + text.length + 1 <= targetChars) { picked.add(i); chars += text.length + 1; }
+    else usedAll = false;
   }
+  const chosen = body.filter((_, i) => picked.has(i));
   const script = toBnDigits([lead, ...chosen, tail].join(' ')).replace(/\s+/g, ' ').trim();
   return { script, sentences: [lead, ...chosen], usedAll, chars: script.length, headline };
 }
