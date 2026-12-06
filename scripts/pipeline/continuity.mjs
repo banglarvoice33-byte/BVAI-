@@ -16,7 +16,12 @@ export async function runContinuity({ claim, render, fail, report = () => {}, ma
   for (let attempt = 1; attempt <= maxClaims; attempt++) {
     const job = await claim();
     if (!job) return { status: 'no_eligible_story', attempted: seen.size };
-    if (seen.has(job.article_id)) throw new Error('Queue returned the same failed article; refusing repeated spend');
+    if (seen.has(job.article_id)) {
+      // Release the claim just taken. Left "processing" it holds the window slot and the day count until its 25-minute lease
+      // expires (this cost the 23:00 late slot 26 minutes on 2026-12-06).
+      await fail(job, Object.assign(new Error('repeat_claim_released: queue returned an article already failed in this run'), { skip: true }));
+      throw new Error('Queue returned the same failed article; refusing repeated spend');
+    }
     seen.add(job.article_id);
     try { return { status: 'rendered', attempted: seen.size, manifest: await render(job) }; }
     catch (error) {

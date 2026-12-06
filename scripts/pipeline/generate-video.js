@@ -23,6 +23,7 @@ import { inspectRender } from './upload-supabase-video.mjs';
 import { createRenderHeartbeat } from './render-heartbeat.mjs';
 import { buildProductionPlan, timelineFromVtt, renderSlotsFromTimeline } from './production-plan.mjs';
 import { runContinuity } from './continuity.mjs';
+import { stretchFactor, applyTempo } from './audio-fit.mjs';
 import { generateScript } from './enhanced/script-router.mjs';
 import { assignVisuals, rankVisuals } from './enhanced/composer.mjs';
 import { inspectWithRepair } from './enhanced/quality-repair.mjs';
@@ -59,18 +60,33 @@ export function planSlots(total, mediaCount) {
   return { count, durations: Array.from({ length: count }, (_, i) => (i === count - 1 ? total - each * (count - 1) : each)) };
 }
 
-async function makeVoice(article, jobDir, beat, tts = synthesizeVoice, signal) {
+const windowDistance = (seconds) => Math.max(LIMITS.minAudio - seconds, seconds - LIMITS.maxAudio, 0);
+
+export async function makeVoice(article, jobDir, beat, tts = synthesizeVoice, signal, deps = {}) {
+  const script = deps.generateScript || generateScript;
+  const measure = deps.audioDuration || audioDuration;
   const audioPath = path.join(jobDir, 'voice.mp3');
   const subPath = path.join(jobDir, 'voice.vtt');
+  const maxStretch = Number(process.env.VIDEO_MAX_TEMPO_FIT ?? 0.1);
   let target = Number(process.env.VIDEO_TARGET_CHARS || 480); // ~41 s at the 11.8 chars/s measured on Sarvam; retries re-aim from the measured rate
-  let last;
+  const tried = new Map(); // narration text -> measured result, so identical text is never synthesised twice
+  let lastAttempt = 0;
   for (let attempt = 1; attempt <= 3; attempt++) {
-    const narration = await generateScript(article, { targetChars: target, signal });
+    let narration = await script(article, { targetChars: target, signal });
+    // Selection is sentence-granular, so a re-aimed target can pick the very text already measured. Nudge the target toward the
+    // missing side until the text changes, rather than paying for another TTS call that measures the same thing.
+    for (let nudge = 0; tried.has(narration.script) && nudge < 6; nudge++) {
+      target = Math.round(target * (tried.get(narration.script).seconds < LIMITS.minAudio ? 1.1 : 0.9));
+      narration = await script(article, { targetChars: target, signal });
+    }
+    if (tried.has(narration.script)) break; // no unseen selection is reachable: choose among what was measured
     // Numbers/currency/dates are spoken as Bengali words; captions come from the audio actually produced.
     const captions = await tts(normalizeBanglaForTts(narration.script), audioPath, subPath);
     if (!['groq-whisper', 'edge-matched'].includes(captions.method)) throw new Error('Actual-audio captions unavailable; refusing to render');
-    const seconds = audioDuration(audioPath);
-    last = { ...narration, caption_method: captions.method, seconds };
+    const seconds = measure(audioPath);
+    fs.copyFileSync(audioPath, `${audioPath}.a${attempt}`); fs.copyFileSync(subPath, `${subPath}.a${attempt}`);
+    tried.set(narration.script, { ...narration, caption_method: captions.method, seconds, attempt });
+    lastAttempt = attempt;
     log(`   🎙️ attempt ${attempt}: ${narration.chars} chars → ${seconds.toFixed(1)} s (${captions.method})`);
     await beat();
     const tooShort = seconds < LIMITS.retryBelow && !narration.usedAll;
@@ -79,9 +95,19 @@ async function makeVoice(article, jobDir, beat, tts = synthesizeVoice, signal) {
     const perSecond = narration.script.length / seconds;
     target = Math.round(perSecond * (LIMITS.minAudio + LIMITS.maxAudio) / 2); // aim at the middle of the window using the measured speech rate
   }
-  if (last.seconds < LIMITS.minAudio) throw new SkipArticle(`article_too_short_for_video (${last.seconds.toFixed(1)} s of narration)`);
-  if (last.seconds > LIMITS.maxAudio) throw new Error(`narration_too_long (${last.seconds.toFixed(1)} s)`);
-  return { ...last, audioPath, subPath };
+  // Keep the measured take that is closest to (or inside) the window; restore its files if it was not the last one synthesised.
+  let chosen = [...tried.values()].reduce((a, b) => (windowDistance(b.seconds) < windowDistance(a.seconds) ? b : a));
+  if (chosen.attempt !== lastAttempt) { fs.copyFileSync(`${audioPath}.a${chosen.attempt}`, audioPath); fs.copyFileSync(`${subPath}.a${chosen.attempt}`, subPath); }
+  const factor = stretchFactor(chosen.seconds, { min: LIMITS.minAudio, max: LIMITS.maxAudio, maxStretch });
+  if (factor) {
+    applyTempo(audioPath, subPath, factor);
+    const fitted = measure(audioPath);
+    log(`   🎚️ tempo fit ×${factor.toFixed(3)}: ${chosen.seconds.toFixed(1)} s → ${fitted.toFixed(1)} s (script and words unchanged)`);
+    chosen = { ...chosen, seconds: fitted, tempo_factor: factor };
+  }
+  if (chosen.seconds < LIMITS.minAudio) throw new SkipArticle(`article_too_short_for_video (${chosen.seconds.toFixed(1)} s of narration)`);
+  if (chosen.seconds > LIMITS.maxAudio) throw new Error(`narration_too_long (${chosen.seconds.toFixed(1)} s)`);
+  return { ...chosen, audioPath, subPath };
 }
 
 const extensionFor = (candidate) => {
@@ -325,7 +351,7 @@ export async function renderClaim(db, claim, deps = {}) {
     const renderSeconds = probeDuration(finalFile);
     const manifest = {
       schema: 2, article_id: claim.article_id, job_id: claim.job_id, claim_token: claim.claim_token, video_path: finalFile,
-      audio_duration: voice.seconds, render_duration: renderSeconds, size_bytes: fs.statSync(finalFile).size,
+      audio_duration: voice.seconds, tempo_factor: voice.tempo_factor ?? 1, render_duration: renderSeconds, size_bytes: fs.statSync(finalFile).size,
       caption_method: voice.caption_method, script_hash: hash, spoken_script_hash: plan.spoken_script_sha256,
       production_plan: plan, content_key: key, script_chars: voice.script.length,
       symbolic_visuals: !agnes,
