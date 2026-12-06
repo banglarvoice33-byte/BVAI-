@@ -56,6 +56,11 @@ if [[ "${1:-}" != '--upload-only' ]]; then
   node scripts/pipeline/generate-video.js
   if [[ ! -f temp_assets/manifest.json ]]; then
     echo 'No video was rendered this run (no slot/eligible article, or the article was skipped). Nothing to upload.'
+    # A cycle that renders nothing must still drain the delivery outbox (queued rows, YouTube "processing pending" retries).
+    # Without this, rows left over from the last render sat idle until the next successful render, hours later.
+    if [[ "$VIDEO_PUBLISH_MODE" == distribute && "${VIDEO_DELIVERY_ENABLED:-true}" != false ]]; then
+      node scripts/pipeline/delivery-worker.mjs || echo 'Delivery poll failed; it will be retried next cycle.'
+    fi
     exit 0
   fi
 fi
