@@ -39,6 +39,13 @@ export function failureStatus(error,checkpoint) {
   if(error.ambiguous || Object.keys(checkpoint).length)return 'needs_reconciliation';
   return 'retrying';
 }
+
+// A provider that is still processing an upload we already made ("YouTube processing pending", safeResume) is a normal wait,
+// not a failure: it is retried from the checkpoint, so it must not turn the worker's exit code into 1 or log a false alarm.
+export function isExpectedWait(error,status) {
+  return status==='retrying' && error?.safeResume===true && error?.permanent!==true;
+}
+
 export async function runDelivery() {
   if(process.env.VIDEO_DELIVERY_ENABLED==='false'){console.log('Video delivery paused (VIDEO_DELIVERY_ENABLED=false); no provider calls.');return;}
   if(!(process.env.VIDEO_DELIVERY_PLATFORMS||'').trim()){console.log('VIDEO_DELIVERY_PLATFORMS is empty; nothing to deliver.');return;}
@@ -115,8 +122,8 @@ export async function runDelivery() {
       if(finishError)throw new DeliveryError('Provider succeeded but receipt commit failed',{ambiguous:true});
       console.log(`Verified delivery: ${target.platform} ${result.id}`);
     } catch(error) {
-      problems++;
       const status=failureStatus(error,checkpoint);
+      if(!isExpectedWait(error,status)) problems++;
       const message=error instanceof DeliveryError?error.message:'Local database/storage operation failed; inspect securely';
       const {error:finishError}=await db.rpc('finish_media_delivery',{p_id:job.id,p_token:job.claim_token,p_status:status,p_result:null,p_error:message});
       console.error(`Delivery ${job.id}: ${status}. ${message}${finishError?' Receipt update unavailable; lease recovery will fence this job.':''}`);

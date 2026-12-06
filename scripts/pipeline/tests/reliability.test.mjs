@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {numberToBangla,normalizeBanglaForTts} from '../bangla-normalize.mjs';
 import {assertEditorial,nearDuplicate,publicAddress,sourceUrls} from '../source-evidence.mjs';
-import {deliveryTargets,failureStatus} from '../delivery-worker.mjs';
+import {deliveryTargets,failureStatus,isExpectedWait} from '../delivery-worker.mjs';
 import {deliverYoutube,deliverFacebook,deliverInstagram,DeliveryError,providerUrl} from '../delivery-providers.mjs';
 import {uploadResumable} from '../storage-upload.mjs';
 const verified={status:'published',human_verified:true,verification_status:'verified',source_published_at:new Date().toISOString(),content_bn:'বাংলা সংবাদে তথ্য যাচাই করা জরুরি। এটি একটি পরীক্ষার সংবাদ এবং সব দাবি যাচাই করার দায়িত্ব সম্পাদকের।',source_url:'https://a.example/news',fact_sources:[{url:'https://b.example/statement'}]};
@@ -60,6 +60,18 @@ test('Ambiguous side effects go to reconciliation, never automatic fresh upload'
   assert.equal(failureStatus(new Error('storage'),{}),'retrying');
   assert.equal(failureStatus(new DeliveryError('processing',{safeResume:true}),{provider_id:'same'}),'retrying');
 });
+
+test('Provider-still-processing is an expected wait; real failures still count as problems',()=>{
+  const pending=new DeliveryError('YouTube processing pending',{ambiguous:true,safeResume:true});
+  assert.equal(isExpectedWait(pending,failureStatus(pending,{provider_id:'same'})),true);
+  const broken=new Error('storage');
+  assert.equal(isExpectedWait(broken,failureStatus(broken,{})),false); // plain retry after a real error
+  const dead=new DeliveryError('Missing credential',{permanent:true,safeResume:true});
+  assert.equal(isExpectedWait(dead,failureStatus(dead,{})),false);
+  const lost=new DeliveryError('Delivery lease lost',{ambiguous:true});
+  assert.equal(isExpectedWait(lost,failureStatus(lost,{})),false); // ambiguous without safeResume
+});
+
 const response=(data,status=200,headers={})=>new Response(data===null?null:JSON.stringify(data),{status,headers});
 async function mocked(fn,body){const old=globalThis.fetch;try{globalThis.fetch=fn;return await body();}finally{globalThis.fetch=old;}}
 const processed={items:[{snippet:{channelId:'UCtest'},status:{uploadStatus:'processed',privacyStatus:'unlisted'}}]};
