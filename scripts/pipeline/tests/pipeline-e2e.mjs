@@ -43,7 +43,9 @@ const fakeMedia = {
   async *candidates() {
     yield { provider: 'pixabay', kind: 'video', url: 'https://cdn.example/dup.mp4', source_url: 'https://pixabay.com/v/1', title: 'monsoon rain street', author: 'A', license: 'Pixabay Content License', license_url: 'https://license.example/terms', query: 'q' };
     yield { provider: 'wikimedia-commons', kind: 'image', url: 'https://upload.example/a.jpg', source_url: 'https://commons.wikimedia.org/wiki/File:a.jpg', title: 'monsoon rain street', author: 'Example Author', license: 'CC BY 4.0', license_url: 'https://creativecommons.org/licenses/by/4.0/', query: 'q' };
-    yield { provider: 'pexels', kind: 'video', url: 'https://videos.example/b.mp4', source_url: 'https://pexels.com/v/2', title: 'highway traffic road', author: 'B', license: 'Pexels License', license_url: 'https://license.example/terms', query: 'q' };
+    // Relevance gate: the story's primary topics are flood + rain, so an off-topic clip (e.g. "highway traffic road") is correctly
+    // rejected; the third fixture must be on-topic for "two fresh assets" to hold.
+    yield { provider: 'pexels', kind: 'video', url: 'https://videos.example/b.mp4', source_url: 'https://pexels.com/v/2', title: 'flooded street waterlogging', author: 'B', license: 'Pexels License', license_url: 'https://license.example/terms', query: 'q' };
   },
   async download(candidate, file) {
     n++; const src = path.join(work, candidate.kind === 'video' ? 'c.mp4' : 's.jpg');
