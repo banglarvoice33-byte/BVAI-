@@ -111,7 +111,7 @@ test('caption QC rejects split conjuncts, split graphemes, long lines, unsafe ge
   const styleLine=ass.split('\n').find(l=>l.startsWith('Style: Karaoke'));
   assert.ok(styleLine,'Karaoke style present');
   const f=styleLine.split(',');f[21]='20';   // MarginV into the bottom UI zone
-  assert.ok(checkCaptions(ass.replace(styleLine,f.join(','))).some(p=>/bottom 35%/.test(p)));
+  assert.ok(checkCaptions(ass.replace(styleLine,f.join(','))).some(p=>/bottom \d+% UI zone/.test(p)));
   assert.throws(()=>assertCaptionSafe(ass.replace(styleLine,f.join(','))),/Caption QC failed/);
   assert.throws(()=>assertCaptionSafe('[Script Info]\n'),/no caption events|unreadable|Caption QC/);
 });

@@ -1,8 +1,12 @@
 // Grapheme-safe, safe-zone-aware verification of the generated ASS captions (pure; no ffmpeg/fonts needed).
 const seg=typeof Intl!=='undefined' && Intl.Segmenter?new Intl.Segmenter('bn',{granularity:'grapheme'}):null;
 export const graphemes=s=>seg?[...seg.segment(String(s))].map(x=>x.segment):[...String(s)];
-// Meta Reels safe-zone guidance used in the brief: 14% top, 35% bottom, 6% sides left free of important text.
-export const SAFE={top:.14,bottom:.35,side:.06};
+// Reels/Shorts safe-zone guidance: 14% top and 6% sides stay free of important text. The bottom zone was 35% (the original brief);
+// it is 30% now so captions can sit lower on screen (baseline <= 70% of the height). Real platform UIs differ - Shorts/Reels
+// cover roughly the bottom 20-30% - so BVAI_CAPTION_SAFE_BOTTOM (0.10-0.50) tunes it without a code change.
+const safeBottom=(env=process.env)=>{const v=Number(env.BVAI_CAPTION_SAFE_BOTTOM);return Number.isFinite(v)&&v>=.1&&v<=.5?v:.30;};
+export const SAFE={top:.14,bottom:safeBottom(),side:.06};
+const pct=v=>Math.round(v*100);
 export function parseAss(text) {
   const info={PlayResX:1080,PlayResY:1920},styles={},events=[];
   let section='',styleFormat=[],eventFormat=[];
@@ -28,7 +32,7 @@ export const visibleText=t=>String(t).replace(/\{[^}]*\}/g,'').replace(/\\h/g,' 
 export function checkSafeBox({x,y,w,h},W=1080,H=1920) {
   const problems=[];
   if(y<H*SAFE.top)problems.push('inside top 14% UI zone');
-  if(y+h>H*(1-SAFE.bottom))problems.push('inside bottom 35% UI zone');
+  if(y+h>H*(1-SAFE.bottom))problems.push(`inside bottom ${pct(SAFE.bottom)}% UI zone`);
   if(x<W*SAFE.side || x+w>W*(1-SAFE.side))problems.push('inside 6% side margin');
   return problems;
 }
@@ -39,7 +43,7 @@ export function checkCaptions(assText,{maxLineGraphemes=30}={}) {
   for(const [name,st] of Object.entries(styles)) {
     const align=Number(st.Alignment),mv=Number(st.MarginV),ml=Number(st.MarginL),mr=Number(st.MarginR),fs=Number(st.Fontsize);
     if([align,mv,ml,mr,fs].some(v=>!Number.isFinite(v))){problems.push(`style ${name}: unreadable geometry`);continue;}
-    if(align<=3 && H-mv>H*(1-SAFE.bottom))problems.push(`style ${name}: caption baseline ${H-mv}px is inside the bottom 35% UI zone`);
+    if(align<=3 && H-mv>H*(1-SAFE.bottom))problems.push(`style ${name}: caption baseline ${H-mv}px is inside the bottom ${pct(SAFE.bottom)}% UI zone`);
     if(align>=7 && mv<H*SAFE.top)problems.push(`style ${name}: caption starts inside the top 14% UI zone`);
     if(ml<W*SAFE.side || mr<W*SAFE.side)problems.push(`style ${name}: side margin below 6%`);
   }

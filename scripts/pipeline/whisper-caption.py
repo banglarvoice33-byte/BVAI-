@@ -1,11 +1,13 @@
 """Caption the actual voice audio; no proportional word-index remapping."""
 import argparse
+import difflib
 import json
 import math
 import os
 from pathlib import Path
 import subprocess
 import sys
+import unicodedata
 import urllib.request
 import urllib.error
 import re
@@ -101,7 +103,7 @@ def transcribe(label, base, key, model, audio_bytes, prompt):
         'Authorization': f'Bearer {key}',
         'Content-Type': f'multipart/form-data; boundary={boundary}',
         'Accept': 'application/json',
-        'User-Agent': 'BVAI-Renderer/1.0 (+https://bvai-chi.vercel.app)',
+        'User-Agent': 'BVAI-Renderer/1.0 (+https://banglarvoice24news.com)',
     }
     req = urllib.request.Request(base + '/audio/transcriptions', data=bytes(body), headers=headers)
     try:
@@ -163,6 +165,143 @@ def _sanitize_words(words, duration):
         prev_end = min(e, duration)
     return clean
 
+# --- Script-verbatim captions -------------------------------------------------------------------------------------------
+# Whisper is a good *clock* for Bengali speech but a poor *speller* (conjuncts, reph/র‍্য variants, foreign names, numbers).
+# The narration is our own known text, so the caption shows the script's exact words and borrows only Whisper's timings:
+# script words are aligned to Whisper words (fuzzy Needleman-Wunsch), aligned words take their Whisper start/end, and words
+# Whisper dropped or merged are placed by character-proportional interpolation between the nearest aligned neighbours.
+ALIGN_MATCH_RATIO = 0.5   # two words count as "the same word" at or above this character similarity
+ALIGN_GAP = -0.5          # score of leaving a script word (or a Whisper word) unpaired
+ALIGN_TRUNCATED_BELOW = 0.9  # a transcript that ends before 90 % of the audio is treated as cut short
+ALIGN_MAX_CELLS = 250_000  # n*m guard: a runaway transcript falls back to even distribution instead of burning CPU
+
+
+def word_key(token):
+    """Comparison key: NFC, case-folded, letters/marks/digits only (drops punctuation and ZWJ/ZWNJ spelling variants)."""
+    return ''.join(
+        ch.lower() for ch in unicodedata.normalize('NFC', str(token))
+        if ch not in '\u200c\u200d' and unicodedata.category(ch)[0] in 'LMN'
+    )
+
+
+def _pair_words(script_keys, asr_keys):
+    """Fuzzy global alignment. Returns [(script_index, asr_index)] for pairs similar enough to trust."""
+    n, m = len(script_keys), len(asr_keys)
+    if not n or not m or n * m > ALIGN_MAX_CELLS:
+        return []
+    sim = [[difflib.SequenceMatcher(None, a, b).ratio() if a and b else 0.0 for b in asr_keys] for a in script_keys]
+    score = [[0.0] * (m + 1) for _ in range(n + 1)]
+    move = [[''] * (m + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        score[i][0], move[i][0] = i * ALIGN_GAP, 'u'
+    for j in range(1, m + 1):
+        score[0][j], move[0][j] = j * ALIGN_GAP, 'l'
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            diag = score[i - 1][j - 1] + 2.0 * sim[i - 1][j - 1] - 0.6
+            up, left = score[i - 1][j] + ALIGN_GAP, score[i][j - 1] + ALIGN_GAP
+            best = max(diag, up, left)
+            score[i][j] = best
+            move[i][j] = 'd' if best == diag else 'u' if best == up else 'l'
+    pairs, i, j = [], n, m
+    while i > 0 or j > 0:
+        step = move[i][j]
+        if step == 'd':
+            if sim[i - 1][j - 1] >= ALIGN_MATCH_RATIO:
+                pairs.append((i - 1, j - 1))
+            i, j = i - 1, j - 1
+        elif step == 'u':
+            i -= 1
+        else:
+            j -= 1
+    pairs.reverse()
+    return pairs
+
+
+def align_script_to_asr(script_words, asr_words, duration):
+    """Return ([{'word','start','end'}...] using the script's own words, share of script words anchored to Whisper).
+
+    Timing rules (every output span is monotone and non-overlapping, so build_vtt's validation always holds):
+      * an anchored word keeps its Whisper start; its end also covers Whisper fragments that no script word claimed
+        (Whisper often splits one Bengali compound into two tokens), up to the next anchored word;
+      * a run of unanchored words shares the silence/speech interval between its two anchored neighbours (or the speech
+        edges) in proportion to character count - never invented outside that interval.
+    """
+    n = len(script_words)
+    if not n or not asr_words:
+        return [], 0.0
+    pairs = _pair_words([word_key(w) for w in script_words], [word_key(w['word']) for w in asr_words])
+    cum = [0]  # every word weighs at least one unit so interpolation can never collapse a word to zero length
+    for w in script_words:
+        cum.append(cum[-1] + max(1, len(word_key(w))))
+    speech_start, speech_end = float(asr_words[0]['start']), float(asr_words[-1]['end'])
+    if speech_end < duration * ALIGN_TRUNCATED_BELOW:
+        # Whisper stopped early (seen in production: "Transcription ends too early"). The narration itself still runs to the end
+        # of the audio, so words after the last anchor share the remaining time instead of being crushed onto one instant.
+        speech_end = max(speech_end, duration - 0.3)
+    spans = [None] * n
+    for i, j in pairs:
+        spans[i] = [float(asr_words[j]['start']), float(asr_words[j]['end'])]
+    keys = [word_key(w['word']) for w in asr_words]
+    script_keys = [word_key(w) for w in script_words]
+
+    def similarity(a, b):
+        return difflib.SequenceMatcher(None, a, b).ratio() if a and b else 0.0
+
+    # Whisper fragments that no script word claimed, sitting between two *adjacent* script words, are pieces of one of them.
+    # Each fragment run is split at the point where both neighbours then look most like their script spelling.
+    for k in range(len(pairs) - 1):
+        (i, j), (next_i, next_j) = pairs[k], pairs[k + 1]
+        if next_i != i + 1 or next_j <= j + 1:
+            continue
+        frags = list(range(j + 1, next_j))
+        best_split, best_score = 0, -1.0
+        for t in range(len(frags) + 1):
+            left = keys[j] + ''.join(keys[f] for f in frags[:t])
+            right = ''.join(keys[f] for f in frags[t:]) + keys[next_j]
+            score = similarity(script_keys[i], left) + similarity(script_keys[next_i], right)
+            if score > best_score:
+                best_split, best_score = t, score
+        if best_split > 0:
+            spans[i][1] = max(spans[i][1], float(asr_words[frags[best_split - 1]]['end']))
+        if best_split < len(frags):
+            spans[next_i][0] = min(spans[next_i][0], float(asr_words[frags[best_split]]['start']))
+    if pairs:  # fragments before the first / after the last anchor attach to a script word only when it is the very first / last
+        (first_i, first_j), (last_i, last_j) = pairs[0], pairs[-1]
+        if first_i == 0 and first_j > 0:
+            spans[0][0] = min(spans[0][0], float(asr_words[0]['start']))
+        if last_i == n - 1 and last_j < len(asr_words) - 1:
+            spans[n - 1][1] = max(spans[n - 1][1], float(asr_words[-1]['end']))
+    i = 0
+    while i < n:
+        if spans[i] is not None:
+            i += 1
+            continue
+        k = i
+        while k < n and spans[k] is None:
+            k += 1
+        lo = spans[i - 1][1] if i > 0 else speech_start
+        hi = spans[k][0] if k < n else speech_end
+        hi, total = max(hi, lo), cum[k] - cum[i]
+        for t in range(i, k):
+            spans[t] = (lo + (hi - lo) * (cum[t] - cum[i]) / total, lo + (hi - lo) * (cum[t + 1] - cum[i]) / total)
+        i = k
+    span = max(spans[-1][1] - spans[0][0], 0.01)
+    min_dur = min(0.08, 0.5 * span / n)
+    out, prev = [], 0.0
+    for word, (s, e) in zip(script_words, spans):
+        s = max(s, prev)
+        e = max(e, s + min_dur)
+        out.append({'word': word, 'start': s, 'end': e})
+        prev = e
+    if prev > duration:  # only when a very short Whisper span had to hold many words: compress, keep order
+        scale = duration / prev
+        for item in out:
+            item['start'] *= scale
+            item['end'] *= scale
+    return out, len(pairs) / n
+
+
 def run_provider(provider, audio_bytes, prompt, script, duration):
     label, base, key, models, _family = provider
     payload, last_error = None, None
@@ -187,21 +326,30 @@ def run_provider(provider, audio_bytes, prompt, script, duration):
     if payload is None:
         raise last_error
     payload['words'] = _sanitize_words(payload.get('words') or [], duration)
-    vtt = build_vtt(payload.get('words'), duration)
-    # Keep ASR text attached to ASR times. A prompt improves spelling but is not forced alignment.
-    # Detect poor agreement instead of assigning unrelated timestamps to script words.
+    asr_error = None
+    try:
+        vtt = build_vtt(payload.get('words'), duration)
+    except ValueError as error:
+        # An ASR transcript that is cut short is useless as caption TEXT, but with the script at hand it can still supply timings.
+        if not script:
+            raise
+        asr_error, vtt = error, None
+    # The caption text is the script's own spelling; Whisper contributes timings only (see align_script_to_asr above).
+    # When too few words can be anchored, the Whisper timeline is not trustworthy for this script, so the words are spread
+    # evenly over the audio instead (still the script's text, never Whisper's guess).
     if script:
-        import difflib
-        normalize = lambda text: re.sub(r'[^\w\s]', '', text.lower()).split()
-        similarity = difflib.SequenceMatcher(None, normalize(script), normalize(' '.join(str(w['word']) for w in payload['words']))).ratio()
-        threshold = float(os.environ.get('CAPTION_MIN_SCRIPT_MATCH', '0.65'))
-        if similarity < threshold:
-            print(f"WARNING: Script/transcript agreement {similarity:.2f} below {threshold:.2f}, using script for captions (TTS ground truth)")
-            script_words = script.split()
-            n = len(script_words) or 1
-            fallback_words = [{'word': w, 'start': duration * i / n, 'end': duration * (i + 1) / n} for i, w in enumerate(script_words)]
-            vtt = build_vtt(fallback_words, duration)
-            return vtt, payload
+        script_words = script.split()
+        aligned, anchored = align_script_to_asr(script_words, payload['words'], duration)
+        threshold = float(os.environ.get('CAPTION_MIN_SCRIPT_MATCH', '0.5'))
+        if aligned and anchored >= threshold:
+            print(f"Captions: script text with Whisper timings ({anchored:.0%} of words anchored)")
+            return build_vtt(aligned, duration), payload
+        if asr_error is not None:
+            raise asr_error  # nothing trustworthy to time the script against
+        print(f"WARNING: only {anchored:.0%} of script words anchored to the transcript (< {threshold:.0%}); spreading the script evenly over the audio")
+        n = len(script_words) or 1
+        fallback_words = [{'word': w, 'start': duration * i / n, 'end': duration * (i + 1) / n} for i, w in enumerate(script_words)]
+        return build_vtt(fallback_words, duration), payload
     return vtt, payload
 
 

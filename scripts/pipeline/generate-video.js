@@ -18,12 +18,12 @@ import { synthesizeVoice, audioDuration, scrubSecrets } from './voice-captions.j
 import { buildNarration, contentKey, scriptHash, sourceNameBn, CTA } from './video-script.mjs';
 import { normalizeSpeechText as normalizeBanglaForTts } from './bangla-speech.mjs';
 import { candidates, download } from './media-sources.mjs';
-import { prepareFonts, renderBrandOverlay, renderHeadlineBig, renderHeadlineSmall, renderEndCard, renderCreditStrip, renderSegment, composeFinal, planScenes, prepareSceneOverlays, renderScene, joinScenes, probeDuration, FONT_FAMILY } from './video-compose.mjs';
+import { prepareFonts, renderBrandOverlay, renderHeadlineBig, renderHeadlineSmall, renderEndCard, renderCreditStrip, publicHost, renderSegment, composeFinal, planScenes, prepareSceneOverlays, renderScene, joinScenes, probeDuration, FONT_FAMILY } from './video-compose.mjs';
 import { inspectRender } from './upload-supabase-video.mjs';
 import { createRenderHeartbeat } from './render-heartbeat.mjs';
 import { buildProductionPlan, timelineFromVtt, renderSlotsFromTimeline } from './production-plan.mjs';
 import { runContinuity } from './continuity.mjs';
-import { stretchFactor, applyTempo } from './audio-fit.mjs';
+import { planTempo, applyTempo, voiceTempoFromEnv } from './audio-fit.mjs';
 import { generateScript } from './enhanced/script-router.mjs';
 import { assignVisuals, rankVisuals } from './enhanced/composer.mjs';
 import { inspectWithRepair } from './enhanced/quality-repair.mjs';
@@ -98,7 +98,8 @@ export async function makeVoice(article, jobDir, beat, tts = synthesizeVoice, si
   // Keep the measured take that is closest to (or inside) the window; restore its files if it was not the last one synthesised.
   let chosen = [...tried.values()].reduce((a, b) => (windowDistance(b.seconds) < windowDistance(a.seconds) ? b : a));
   if (chosen.attempt !== lastAttempt) { fs.copyFileSync(`${audioPath}.a${chosen.attempt}`, audioPath); fs.copyFileSync(`${subPath}.a${chosen.attempt}`, subPath); }
-  const factor = stretchFactor(chosen.seconds, { min: LIMITS.minAudio, max: LIMITS.maxAudio, maxStretch });
+  // Window fit first; inside the window the voice is nudged ~4 % faster (VIDEO_VOICE_TEMPO, 1.00-1.08) for a livelier delivery.
+  const factor = planTempo(chosen.seconds, { min: LIMITS.minAudio, max: LIMITS.maxAudio, maxStretch, preferred: deps.voiceTempo ?? voiceTempoFromEnv() });
   if (factor) {
     applyTempo(audioPath, subPath, factor);
     const fitted = measure(audioPath);
@@ -302,7 +303,7 @@ export async function renderClaim(db, claim, deps = {}) {
 
     log('🎨 Overlays + compose...');
     const { fontsDir, env } = prepareFonts(jobDir);
-    const host = (() => { try { return new URL(process.env.SITE_URL || 'https://bvai-chi.vercel.app').host; } catch { return ''; } })();
+    const host = publicHost(); // production domain on the end card; never the *.vercel.app deployment address
     const sourceName = String(article.source_name || 'নিজস্ব প্রতিবেদক').trim();
     const sourceUrl = article.source_url || (process.env.SITE_URL && article.slug ? new URL('/article/' + encodeURIComponent(article.slug), process.env.SITE_URL).href : null);
     const png = (name) => path.join(jobDir, name);

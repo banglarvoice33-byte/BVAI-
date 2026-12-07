@@ -145,7 +145,10 @@ export function findPrimaryTopics(text = '') {
 }
 
 export function financialOrSensitive(text = '') {
-  const t = String(text || '').toLowerCase();
+  let t = String(text || '').toLowerCase();
+  // A volcanic eruption story is science, not violence: "বিস্ফোরণ"/"explosion" next to a volcano must not blank the whole
+  // video (the Anatahan story was rendered as a gradient for this reason). Real attacks still trip the other keywords.
+  if (/আগ্নেয়গিরি|অগ্ন্যুৎপাত|volcan/.test(t)) t = t.replace(/বিস্ফোরণ|explosion/g, ' ');
   return [
     'হামলা', 'attack', 'নিহত', 'killed', 'ধর্ষণ', 'rape', 'দুর্নীতি', 'fraud',
     'হত্যা', 'murder', 'বিস্ফোরণ', 'explosion', 'আত্মঘাতী', 'suicide', 'সন্ত্রাস', 'terror',

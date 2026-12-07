@@ -40,7 +40,7 @@ try {
   renderBrandOverlay(path.join(jobDir, 'brand.png'), { sourceName: 'Prothom Alo' }, env);
   renderHeadlineBig(path.join(jobDir, 'head_big.png'), title, env);
   renderHeadlineSmall(path.join(jobDir, 'head_small.png'), title, env);
-  renderEndCard(path.join(jobDir, 'end.png'), { host: 'bvai-chi.vercel.app' }, env);
+  renderEndCard(path.join(jobDir, 'end.png'), { host: 'banglarvoice24news.com' }, env);
   renderCreditStrip(path.join(jobDir, 'credit1.png'), 'ছবি: Example Author · CC BY 4.0 · Wikimedia Commons', env);
   renderCreditStrip(path.join(jobDir, 'credit2.png'), 'ভিডিও: Example Creator · Pixabay Content License', env);
   const slots = [

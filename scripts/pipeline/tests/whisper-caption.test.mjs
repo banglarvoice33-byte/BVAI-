@@ -209,3 +209,47 @@ test('the failure text stays short and readable (fits the 300-char job error wit
     assert.match(line, /Invalid API Key/);
   } finally { api.server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('captions show the script spelling while Whisper only supplies the timings', { skip: !hasFfmpeg }, async () => {
+  const misspelled = words.map((w) => (w.word === 'সর্বশেষ' ? { ...w, word: 'সর্বসেস' } : w));
+  const api = await startApi((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ text: 'x', words: misspelled })); });
+  const dir = fixture();
+  try {
+    const result = await runPython(api.base, dir);
+    assert.equal(result.code, 0, result.stderr);
+    const vtt = fs.readFileSync(path.join(dir, 'out.vtt'), 'utf8');
+    assert.match(vtt, /সর্বশেষ/);
+    assert.doesNotMatch(vtt, /সর্বসেস/);
+    assert.match(vtt, /00:00:00\.500 --> 00:00:00\.950\nসর্বশেষ/); // timing is Whisper's
+    assert.match(result.stdout, /script text with Whisper timings/);
+  } finally { api.server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a transcript that shares nothing with the script falls back to the script spread evenly', { skip: !hasFfmpeg }, async () => {
+  const unrelated = words.map((w, i) => ({ ...w, word: 'qwzx' + i }));
+  const api = await startApi((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ text: 'x', words: unrelated })); });
+  const dir = fixture();
+  try {
+    const result = await runPython(api.base, dir);
+    assert.equal(result.code, 0, result.stderr);
+    const vtt = fs.readFileSync(path.join(dir, 'out.vtt'), 'utf8');
+    assert.match(vtt, /দেশের/);
+    assert.doesNotMatch(vtt, /qwzx/);
+    assert.match(result.stdout, /spreading the script evenly/);
+  } finally { api.server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a transcript cut short is rescued by the script: captions still reach the end of the audio', { skip: !hasFfmpeg }, async () => {
+  // Production case 2026-12-07 20:28 ("Transcription ends too early"): Whisper returned only the first half of the narration.
+  const firstHalf = words.slice(0, 4);
+  const api = await startApi((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ text: 'x', words: firstHalf })); });
+  const dir = fixture();
+  try {
+    const result = await runPython(api.base, dir);
+    assert.equal(result.code, 0, result.stderr);
+    const vtt = fs.readFileSync(path.join(dir, 'out.vtt'), 'utf8');
+    assert.match(vtt, /দেখুন/, 'words Whisper never heard are still captioned');
+    const ends = [...vtt.matchAll(/--> (\d\d):(\d\d):(\d\d)\.(\d{3})/g)].map((m) => Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000);
+    assert.ok(ends.at(-1) >= 3.6, `last caption ends at ${ends.at(-1)} s of a 4.2 s clip`);
+  } finally { api.server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});

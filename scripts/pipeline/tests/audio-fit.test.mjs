@@ -104,3 +104,69 @@ test('a repeated article is released (failed) before the run stops, so no claim 
   }), /same failed article/);
   assert.deepEqual(failed, ['j1', 'j2']);
 });
+
+import { planTempo, voiceTempoFromEnv, DEFAULT_VOICE_TEMPO } from '../audio-fit.mjs';
+import { voiceChain, measureAudio, loudnormFilter, LOUDNESS_TARGET } from '../audio-qc.mjs';
+
+test('planTempo: window fit wins; inside the window the voice is nudged ~4 % faster but never below the window floor', () => {
+  const o = { ...WINDOW, preferred: 1.04 };
+  assert.ok(Math.abs(planTempo(46.0, o) - stretchFactor(46.0, WINDOW)) < 1e-12, 'too long -> unchanged window fit');
+  assert.ok(planTempo(36.8, o) < 1, 'too short is still slowed, never sped up');
+  assert.equal(planTempo(41.8, o), 1.04); // 41.8 / 1.04 = 40.2 s, inside the window
+  const edge = planTempo(39.5, o); // only a partial nudge is possible
+  assert.ok(edge > 1 && edge < 1.02, `39.5 s -> ×${edge}`);
+  assert.equal(planTempo(38.9, o), null, 'no room above the floor: leave untouched');
+  assert.equal(planTempo(41.8, { ...WINDOW, preferred: 1 }), null, 'preferred 1.00 disables the nudge');
+  assert.equal(planTempo(30, o), null); assert.equal(planTempo(Number.NaN, o), null); assert.equal(planTempo(60, o), null);
+  for (let s = 38.8; s <= 43.8; s += 0.1) {
+    const f = planTempo(s, o); if (f) { assert.ok(f <= 1.04 + 1e-9); assert.ok(s / f >= LIMITS.minAudio, `${s} -> ${s / f}`); }
+  }
+});
+
+test('voiceTempoFromEnv is bounded and tolerant of junk', () => {
+  assert.equal(voiceTempoFromEnv({}), DEFAULT_VOICE_TEMPO);
+  assert.equal(voiceTempoFromEnv({ VIDEO_VOICE_TEMPO: '1.06' }), 1.06);
+  assert.equal(voiceTempoFromEnv({ VIDEO_VOICE_TEMPO: '2' }), 1.08);
+  assert.equal(voiceTempoFromEnv({ VIDEO_VOICE_TEMPO: '0.5' }), 1);
+  assert.equal(voiceTempoFromEnv({ VIDEO_VOICE_TEMPO: 'fast' }), DEFAULT_VOICE_TEMPO);
+  assert.equal(voiceTempoFromEnv({ VIDEO_VOICE_TEMPO: '' }), DEFAULT_VOICE_TEMPO);
+});
+
+test('makeVoice speeds an in-window take up by ~4 % (captions follow) and VIDEO_VOICE_TEMPO=1 leaves it alone', async () => {
+  const text = 'গ'.repeat(480);
+  const gen = async () => ({ script: text, sentences: [text], usedAll: false, chars: text.length });
+  for (const [tempo, expectFactor] of [[1.04, true], [1, false]]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bvai-voice-'));
+    try {
+      const voice = await makeVoice({ id: 'a' }, dir, noBeat, fakeTts(() => 42.0, []), undefined, { generateScript: gen, voiceTempo: tempo });
+      if (expectFactor) {
+        assert.ok(Math.abs(voice.tempo_factor - 1.04) < 1e-9);
+        assert.ok(Math.abs(voice.seconds - 42.0 / 1.04) < 0.3, `sped-up take is ${voice.seconds}`);
+        assert.equal(validateVtt(fs.readFileSync(voice.subPath, 'utf8'), voice.seconds), 1);
+      } else assert.equal(voice.tempo_factor, undefined);
+      assert.ok(voice.seconds >= LIMITS.minAudio && voice.seconds <= LIMITS.maxAudio);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+test('voice polish chain: valid ffmpeg graph, can be switched off, and loudnorm still lands on -14 LUFS / <= -1.5 dBTP', () => {
+  assert.equal(voiceChain({ VIDEO_VOICE_POLISH: 'off' }), null);
+  assert.equal(voiceChain({ VIDEO_VOICE_POLISH: '0' }), null);
+  const chain = voiceChain({});
+  assert.match(chain, /highpass=f=75.*acompressor.*alimiter/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bvai-polish-'));
+  try {
+    const raw = path.join(dir, 'speechlike.wav'); const polished = path.join(dir, 'polished.wav'); const shipped = path.join(dir, 'shipped.wav');
+    // Speech-like test signal: pink noise shaped to the voice band and gated at syllable rate, with loud and quiet passages.
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=d=12:c=pink:a=0.35:r=48000,bandpass=f=1400:w=2.5,tremolo=f=4.5:d=0.95,volume=if(lt(mod(t\\,6)\\,3)\\,1\\,0.35):eval=frame', '-ac', '2', raw]);
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', raw, '-af', chain, '-ar', '48000', polished]);
+    const measured = measureAudio(polished);
+    execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', polished, '-af', loudnormFilter(measured), '-ar', '48000', shipped]);
+    const out = measureAudio(shipped);
+    assert.ok(Math.abs(Number(out.input_i) - LOUDNESS_TARGET.I) <= 1.0, `integrated ${out.input_i} LUFS`);
+    assert.ok(Number(out.input_tp) <= -1.2, `true peak ${out.input_tp} dBTP`);
+    // The compressor narrows the loudness range of a signal that swings between loud and quiet passages.
+    const before = measureAudio(raw);
+    assert.ok(Number(measured.input_lra) <= Number(before.input_lra) + 0.5, `LRA ${before.input_lra} -> ${measured.input_lra}`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

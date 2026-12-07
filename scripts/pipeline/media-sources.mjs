@@ -7,10 +7,15 @@
  *   - async *candidates(article) → stream of licensed media descriptors
  *   - download(candidate, file, fsModule?) → { bytes, sha256 }
  *
- * Providers: Wikimedia Commons · Pexels (PEXELS_API_KEY) · Pixabay (PIXABAY_API_KEY)
+ * Providers: Wikimedia Commons · Pexels (PEXELS_API_KEY) · Pixabay (PIXABAY_API_KEY) · NASA Image & Video Library (space/earth stories)
+ *
+ * Order of candidates (see entity-media.mjs): verified portraits of named people -> footage of the named places/subjects
+ * (English queries, strict English relevance) -> the original Bengali-topic queries. Sensitive stories get no media at all.
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { licenseOk } from './media-license.mjs';
+import { buildVisualBrief } from './entity-media.mjs';
 import {
   findPrimaryTopics,
   financialOrSensitive,
@@ -18,19 +23,10 @@ import {
   TOPIC_QUERIES,
 } from './visual-topics.mjs';
 
-const UA = 'BanglarVoiceVideoBot/1.0 (https://bvai-chi.vercel.app; media@banglarvoice.local)';
+const UA = 'BanglarVoiceVideoBot/1.0 (https://banglarvoice24news.com)';
 
-/** Conservative automated subset: no NC, ND, SA, GFDL, fair-use. */
-export function licenseOk(name) {
-  const n = String(name || '').trim();
-  if (!n) return false;
-  if (/^CC0(?:\s*1\.0)?$/i.test(n)) return true;
-  if (/^PDM(?:\s*1\.0)?$/i.test(n)) return true;
-  if (/public domain/i.test(n)) return true;
-  const plainBy = n.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
-  if (/^CC BY(?: \d\.\d)?$/i.test(plainBy)) return true;
-  return false;
-}
+/** Licence policy lives in media-license.mjs (CC0 / PD / plain CC BY; CC BY-SA only with VIDEO_ALLOW_CC_BY_SA=1). */
+export { licenseOk };
 
 export function buildQueries({ title_bn = '', content_bn = '', category_key = '' } = {}) {
   const title = String(title_bn || '');
@@ -114,9 +110,13 @@ function candidate({
   license,
   license_url,
   query,
+  description,
+  tags,
 }) {
   if (!url || !source_url || !licenseOk(license)) return null;
   return {
+    ...(description ? { description: String(description).slice(0, 400) } : {}),
+    ...(Array.isArray(tags) && tags.length ? { tags: tags.slice(0, 12).map((t) => String(t).slice(0, 40)) } : {}),
     provider,
     kind: kind === 'video' ? 'video' : 'image',
     url,
@@ -271,7 +271,54 @@ async function* fromPixabay(query) {
   }
 }
 
-export async function* candidates(article = {}) {
+/**
+ * NASA Image and Video Library (no key). US-government work is public domain, but third-party material (ESA, universities,
+ * photographers) is credited in `secondary_creator` / the description and keeps its own copyright, so only NASA-credited items
+ * pass. Stills use the ~medium rendition (1024 px); video needs one extra call for the file list and takes a small mp4.
+ */
+async function* fromNasa(query) {
+  const data = await getJson(`https://images-api.nasa.gov/search?q=${encodeURIComponent(query)}&media_type=image,video&page_size=8`);
+  let videos = 0;
+  for (const item of data?.collection?.items || []) {
+    const d = item?.data?.[0];
+    if (!d?.nasa_id || !/^[\w.~-]{3,120}$/.test(d.nasa_id)) continue;
+    if (d.secondary_creator && !/nasa/i.test(d.secondary_creator)) continue;
+    if (/©|\(c\)|copyright/i.test(`${d.description || ''} ${d.description_508 || ''}`)) continue;
+    const page = `https://images.nasa.gov/details/${encodeURIComponent(d.nasa_id)}`;
+    const common = {
+      provider: 'nasa', source_url: page, title: d.title || query, description: d.description_508 || d.description || '',
+      tags: Array.isArray(d.keywords) ? d.keywords : [], author: d.photographer || (d.center ? `NASA/${d.center}` : 'NASA'),
+      license: 'Public domain (NASA)', license_url: 'https://www.nasa.gov/nasa-brand-center/images-and-media/', query,
+    };
+    if (d.media_type === 'image') {
+      const thumb = item.links?.find((l) => l.render === 'image')?.href;
+      if (!thumb || !/^https:\/\/images-assets\.nasa\.gov\//.test(thumb)) continue;
+      const hit = candidate({ ...common, kind: 'image', url: thumb.replace(/~thumb\.(jpg|jpeg|png)$/i, '~medium.$1') });
+      if (hit) yield hit;
+    } else if (d.media_type === 'video' && videos < 3) {
+      videos += 1;
+      const files = await getJson(`https://images-api.nasa.gov/asset/${encodeURIComponent(d.nasa_id)}`);
+      const hrefs = (files?.collection?.items || []).map((f) => String(f.href || '').replace(/^http:/, 'https:'));
+      const mp4 = hrefs.find((h) => /~medium\.mp4$/i.test(h)) || hrefs.find((h) => /~mobile\.mp4$/i.test(h)) || hrefs.find((h) => /~small\.mp4$/i.test(h));
+      if (!mp4 || !/^https:\/\/images-assets\.nasa\.gov\//.test(mp4)) continue;
+      const hit = candidate({ ...common, kind: 'video', url: mp4 });
+      if (hit) yield hit;
+    }
+  }
+}
+
+/** One provider's outage or malformed reply must never end the whole search (it used to abort every remaining provider). */
+async function* safely(iterable, label) {
+  try { yield* iterable; } catch (error) { console.warn(`   ⚠️ ${label} skipped: ${String(error?.message || error).slice(0, 100)}`); }
+}
+
+/** Resolves to `fallback` instead of waiting past `ms`; the timer never keeps the process alive. */
+async function within(promise, ms, fallback = null) {
+  let timer;
+  try { return await Promise.race([promise, new Promise((resolve) => { timer = setTimeout(() => resolve(fallback), ms); timer.unref?.(); })]); } finally { clearTimeout(timer); }
+}
+
+export async function* candidates(article = {}, deps = {}) {
   const brief = buildQueries({
     title_bn: article.title_bn || article.title || '',
     content_bn: article.content_bn || article.body_bn || '',
@@ -279,24 +326,37 @@ export async function* candidates(article = {}) {
   });
 
   if (brief.sensitive) return;
-  if (!brief.queries.length) return;
 
   const seenUrl = new Set();
+  const fresh = (hit) => {
+    if (!hit || seenUrl.has(hit.url)) return false;
+    seenUrl.add(hit.url);
+    return true;
+  };
+
+  // 1. Entity-aware stage: verified portraits first, then footage of the places / subjects the story names. A failure or timeout
+  //    here only means "no entity media"; the topic stage below still runs exactly as before.
+  const entityOn = !/^(0|off|false|no)$/i.test(String(process.env.VIDEO_ENTITY_MEDIA ?? '').trim());
+  const visual = entityOn
+    ? await within(buildVisualBrief(article, deps).catch(() => null), Number(process.env.VIDEO_ENTITY_BUDGET_MS || 25_000))
+    : null;
+  if (visual) {
+    for (const hit of visual.portraits) if (fresh(hit)) yield hit;
+    const providers = [['commons', fromWikimedia], ['pexels', fromPexels], ['pixabay', fromPixabay], ...(visual.space ? [['nasa', fromNasa]] : [])];
+    for (const query of visual.queries) {
+      for (const [label, provider] of providers) {
+        for await (const hit of safely(provider(query), label)) {
+          // match_tokens = the story's own English terms; rankVisuals only accepts the asset if its metadata repeats one.
+          if (fresh(hit)) yield { ...hit, match_tokens: visual.matchTokens };
+        }
+      }
+    }
+  }
+
+  // 2. Original Bengali-topic stage (unchanged behaviour).
   for (const query of brief.queries) {
-    for await (const hit of fromWikimedia(query)) {
-      if (seenUrl.has(hit.url)) continue;
-      seenUrl.add(hit.url);
-      yield hit;
-    }
-    for await (const hit of fromPexels(query)) {
-      if (seenUrl.has(hit.url)) continue;
-      seenUrl.add(hit.url);
-      yield hit;
-    }
-    for await (const hit of fromPixabay(query)) {
-      if (seenUrl.has(hit.url)) continue;
-      seenUrl.add(hit.url);
-      yield hit;
+    for (const [label, provider] of [['commons', fromWikimedia], ['pexels', fromPexels], ['pixabay', fromPixabay]]) {
+      for await (const hit of safely(provider(query), label)) if (fresh(hit)) yield hit;
     }
   }
 }

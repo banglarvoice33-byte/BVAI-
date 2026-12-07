@@ -10,6 +10,7 @@
  * - Sensitive / crime scenes get no stock faces.
  */
 import { findTopics, findPrimaryTopics, financialOrSensitive, TOPIC_QUERIES } from '../visual-topics.mjs';
+import { englishMatchScore } from '../english-match.mjs';
 
 const words = (text) =>
   new Set(
@@ -196,7 +197,12 @@ export function rankVisuals(scene, assets, { context = '', sensitive = false } =
       let score = 0;
       let method = 'none';
 
-      if (topics.length) {
+      if (asset.entity?.verified === true && asset.provider === 'wikimedia-commons') {
+        // Photo of a person whose identity entity-media.mjs verified against Wikidata for THIS story. It outranks topic stock,
+        // and the scene whose narration actually says the name wins it. Sensitive stories never get here (hard reject above).
+        score = 30 + (asset.entity.bn && spoken.includes(asset.entity.bn) ? 10 : 0);
+        method = 'verified_entity_v1';
+      } else if (topics.length) {
         if (matched.length) {
           // Taxonomy match on title/tags (best).
           score = 10 * matched.length + Number(asset.kind === 'video');
@@ -217,6 +223,17 @@ export function rankVisuals(scene, assets, { context = '', sensitive = false } =
       } else if (lexical.length) {
         score = 4 * lexical.length;
         method = 'lexical_bn_v4';
+      }
+
+      // Second relevance path for footage fetched with English terms derived from this story (places, subjects): the Bengali
+      // taxonomy cannot read English tags, so without this almost every such clip scored 0 and the video fell back to a gradient.
+      // Sport stories still need a positive sport token (descPositive); logos/maps/flags/AI renders are rejected inside.
+      if (score <= 0 && method === 'none' && descPositive) {
+        const overlap = englishMatchScore(asset);
+        if (overlap > 0) {
+          score = 4 + Math.min(overlap, 4) + Number(asset.kind === 'video');
+          method = 'english_entity_v1';
+        }
       }
 
       return {

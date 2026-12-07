@@ -77,7 +77,7 @@ export default async function EpaperPage() {
         <div className="flex items-center justify-between py-2 text-[10px] font-mono uppercase tracking-wide">
           <span className="font-semibold">{isEnglish ? 'Dhaka' : 'ঢাকা'} · {editionLabel}</span>
           <span className="rounded-full bg-[#C41E1E] px-2 py-0.5 font-bold text-white">{copy.live} · {rows.length}</span>
-          <span className="text-neutral-600">bvai-chi.vercel.app</span>
+          <span className="text-neutral-600">banglarvoice24news.com</span>
         </div>
       </div>
       <EPaperViewer edition={edition} />

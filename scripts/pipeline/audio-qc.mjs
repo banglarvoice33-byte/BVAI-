@@ -6,6 +6,28 @@ const execAsync = promisify(execFile);
 
 export const LOUDNESS_TARGET = Object.freeze({ I: -14, TP: -1.5, LRA: 11 });
 
+/**
+ * Broadcast-style voice polish, applied to the narration BEFORE it is measured, so loudnorm's linear second pass sees the
+ * signal that really ships. Why not just "make it louder"? Every platform normalises to about -14 LUFS (YouTube turns louder
+ * audio *down*), so extra level only costs distortion. What makes a voice sound bigger and clearer at the same loudness is:
+ *   highpass 75 Hz   - removes rumble and plosive thump that waste headroom,
+ *   +1.2 dB @ 200 Hz - warmth/body for synthetic voices,
+ *   +2.2 dB @ 3.2 kHz- presence: consonants stay intelligible on phone speakers,
+ *   acompressor 2.2:1- evens out sentence-to-sentence level so quiet words are not lost (soft knee, slow-ish release),
+ *   alimiter -1 dBFS - catches the remaining peaks so loudnorm can stay in linear (transparent) mode.
+ * VIDEO_VOICE_POLISH=off restores the untouched voice; any other value keeps the chain on.
+ */
+export function voiceChain(env = process.env) {
+  if (/^(0|off|false|no)$/i.test(String(env.VIDEO_VOICE_POLISH ?? '').trim())) return null;
+  return [
+    'highpass=f=75',
+    'equalizer=f=200:t=q:w=1:g=1.2',
+    'equalizer=f=3200:t=q:w=1.1:g=2.2',
+    'acompressor=threshold=0.125:ratio=2.2:attack=10:release=140:knee=4:makeup=1.5',
+    'alimiter=limit=0.891:attack=5:release=60:level=disabled',
+  ].join(',');
+}
+
 export function parseLoudnormJson(stderr) {
   const blocks = String(stderr || '').match(/\{[^{}]*"input_i"[^{}]*\}/g);
   if (!blocks?.length) throw new Error('loudnorm measurement missing from ffmpeg output');
