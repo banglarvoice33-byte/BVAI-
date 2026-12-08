@@ -1,23 +1,7 @@
 {
-  "$schema": "https://vercel.sh",
-  "framework": "nextjs",
-  "buildCommand": "npm run build",
-  "installCommand": "npm ci --legacy-peer-deps --no-audit --no-fund",
-  "crons": [],
   "git": {
     "deploymentEnabled": {
       "main": true
     }
-  },
-  "headers": [
-    {
-      "source": "/((?!api/|admin/|login|auth|_next/static).*)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, s-maxage=300, stale-while-revalidate=600"
-        }
-      ]
-    }
-  ]
+  }
 }
