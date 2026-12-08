@@ -70,3 +70,11 @@ if [[ "$VIDEO_PUBLISH_MODE" == distribute && "${VIDEO_DELIVERY_ENABLED:-true}" !
   node scripts/pipeline/delivery-worker.mjs
 fi
 echo "Render/upload stage finished. Confirm receipt and per-platform outbox status. Log: $LOG"
+
+
+# --- AUTO CLEANUP AFTER SUCCESSFUL PUBLISH ---
+if [[ ! -f temp_assets/manifest.json ]]; then
+  find temp_assets/ -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} + 2>/dev/null || true
+  rm -f temp_assets/*.mp4 temp_assets/*.mp3 temp_assets/*.vtt temp_assets/*.png temp_assets/*.jpg 2>/dev/null || true
+fi
+find logs/ -type f -name "*.log" -mtime +3 -delete 2>/dev/null || true
