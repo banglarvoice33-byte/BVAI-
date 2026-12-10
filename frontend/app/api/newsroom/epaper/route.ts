@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     const supabase = admin();
     const now = new Date().toISOString();
     const html = buildHtml(requestedDate, articles);
-    const site = (process.env.NEXT_PUBLIC_SITE_URL || 'https://example.invalid').replace(/\/+$/, '');
+    const site = (process.env.NEXT_PUBLIC_SITE_URL || 'https://banglarvoice24news.com').replace(/\/+$/, '');
     const printUrl = `${site}/api/public/epaper/${requestedDate}/print`;
     let pdfUrl = printUrl;
     try {

@@ -1,7 +1,9 @@
 // Shared legal primitives — Banglar Voice compliance framework
 // Static date anchor (DO NOT change without editorial+legal review):
-export const LEGAL_UPDATED = 'Last Updated: 08 Sep 2026 | কার্যকর তারিখ: ০৮ সেপ্টেম্বর ২০২৬';
-export const LEGAL_EMAIL = 'operator@example.invalid';
+export const LEGAL_UPDATED = 'Last Updated: 08 Dec 2026 | সর্বশেষ হালনাগাদ: ০৮ ডিসেম্বর ২০২৬';
+export const LEGAL_EMAIL = 'info@banglarvoice24news.com';
+export const LEGAL_SITE = 'banglarvoice24news.com';
+export const LEGAL_ORG = 'বাংলার ভয়েস প্রোডাকশন হাউস';
 
 const boxStyles = {
   privacy: 'border-l-4 border-sky-600 bg-sky-50 dark:bg-sky-950/40',

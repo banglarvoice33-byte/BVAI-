@@ -33,7 +33,7 @@ async function testOpenRouter(key: string): Promise<TestResult> {
     headers: {
       'Content-Type': 'application/json',
       'Authorization': `Bearer ${key}`,
-      'HTTP-Referer': 'https://example.invalid',
+      'HTTP-Referer': 'https://banglarvoice24news.com',
       'X-Title': 'Banglar Voice',
     },
     body: JSON.stringify({

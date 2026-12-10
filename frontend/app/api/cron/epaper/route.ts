@@ -89,7 +89,7 @@ export async function GET(request: Request) {
         article_count: rows.length,
       });
     }
-    const site = (process.env.NEXT_PUBLIC_SITE_URL || 'https://example.invalid').replace(/\/+$/, '');
+    const site = (process.env.NEXT_PUBLIC_SITE_URL || 'https://banglarvoice24news.com').replace(/\/+$/, '');
     const { data, error } = await admin().from('epaper_editions').upsert({
       edition_date: date,
       title: `বাংলার ভয়েস ই-পেপার — ${dateLabel(date)}`,

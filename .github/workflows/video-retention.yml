@@ -1,0 +1,43 @@
+name: BVAI Storage Retention
+
+# YouTube is the permanent copy of every published video; the private Supabase `reels` MP4 is only a delivery master.
+# This job deletes masters that are older than VIDEO_STORAGE_RETENTION_DAYS (default 3), whose YouTube copy is confirmed
+# alive, and whose deliveries are all finished (scripts/pipeline/storage-retention.mjs documents every condition).
+#
+# SAFE BY DEFAULT: it only reports what it would delete. After reading one dry-run log, enable deletion with
+#   gh variable set VIDEO_RETENTION_APPLY --body true
+# (or run this workflow manually with apply=true). Set the variable back to false to pause.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Delete eligible masters (false = dry run)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '41 21 * * *'   # 03:41 Asia/Dhaka, outside the 07:00-24:00 video windows
+permissions:
+  contents: read
+concurrency:
+  group: bvai-storage-retention
+  cancel-in-progress: false
+jobs:
+  retention:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      VIDEO_STORAGE_RETENTION_DAYS: ${{ vars.VIDEO_STORAGE_RETENTION_DAYS || '3' }}
+      VIDEO_RETENTION_APPLY: ${{ github.event_name == 'workflow_dispatch' && (inputs.apply && 'true' || 'false') || vars.VIDEO_RETENTION_APPLY || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Purge expired delivery masters
+        run: node scripts/pipeline/storage-retention.mjs

@@ -52,7 +52,7 @@ const FULL_TEXT_MIN_CHARS = 280
 const RICH_RSS_FALLBACK_MIN_CHARS = 280
 const robotsTxtCache = new Map<string, string | null>()
 const BRAND_ORIGIN = (
-  process.env.NEXT_PUBLIC_SITE_URL || 'https://example.invalid'
+  process.env.NEXT_PUBLIC_SITE_URL || 'https://banglarvoice24news.com'
 ).replace(/\/+$/, '')
 const IMAGE_QUERY_STOPWORDS = new Set([
   'the', 'a', 'an', 'and', 'or', 'of', 'in', 'on', 'at', 'to', 'for', 'with',
@@ -80,7 +80,7 @@ function imageRelevanceScore(alt: string, queryTokens: string[]): number {
   return score
 }
 const FEED_UA =
-  'Mozilla/5.0 (compatible; BanglarVoiceNewsBot/1.0; +https://example.invalid/contact) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
+  'Mozilla/5.0 (compatible; BanglarVoiceNewsBot/1.0; +https://banglarvoice24news.com/contact) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
 const FEED_ACCEPT =

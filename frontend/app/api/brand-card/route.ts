@@ -67,7 +67,7 @@ export async function GET(request: Request) {
   <text x="312" y="78" fill="#9fd9c3" font-size="22" font-family=${JSON.stringify(BENGALI_SANS_STACK)}>${escapeXml(category || 'সর্বশেষ সংবাদ')}</text>
   ${headlineSvg}
   <rect x="64" y="556" width="1072" height="2" fill="url(#rule)"/>
-  <text x="64" y="600" fill="#c7d3e0" font-size="20" font-family=${JSON.stringify(BENGALI_SANS_STACK)}>বাংলার ভয়েস · your-site.example</text>
+  <text x="64" y="600" fill="#c7d3e0" font-size="20" font-family=${JSON.stringify(BENGALI_SANS_STACK)}>বাংলার ভয়েস · banglarvoice24news.com</text>
 </svg>`);
 
     const output = await sharp({

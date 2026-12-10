@@ -85,8 +85,8 @@ export function TrustSignals(props: TrustSignalsProps) {
       </ul>
       <p className="mt-3 text-[10px] leading-relaxed text-neutral-400">
         {L(
-          'এই সংবাদটি এআই-সহায়তায় প্রস্তুত। সনাক্তকৃত অসঙ্গতি operator@example.invalid-এ জানান।',
-          'Prepared with AI assistance. Report inaccuracies to operator@example.invalid.',
+          'এই সংবাদটি এআই-সহায়তায় প্রস্তুত। সনাক্তকৃত অসঙ্গতি info@banglarvoice24news.com-এ জানান।',
+          'Prepared with AI assistance. Report inaccuracies to info@banglarvoice24news.com.',
         )}
       </p>
     </aside>

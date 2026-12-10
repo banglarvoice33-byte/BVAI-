@@ -253,3 +253,35 @@ test('a transcript cut short is rescued by the script: captions still reach the 
     assert.ok(ends.at(-1) >= 3.6, `last caption ends at ${ends.at(-1)} s of a 4.2 s clip`);
   } finally { api.server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('a truncated transcript is retried without the prompt (prompt echo) and the complete answer wins', { skip: !hasFfmpeg }, async () => {
+  // Goal: 2026-12-08 production "Transcription ends too early" must not end the job when a retry can return the full text.
+  const api = await startApi((req, res, { promptBytes }) => {
+    const reply = promptBytes ? words.slice(0, 3) : words; // with the narration as prompt the decoder stops after 3 words
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ text: 'x', words: reply }));
+  });
+  const dir = fixture();
+  try {
+    const result = await runPython(api.base, dir);
+    assert.equal(result.code, 0, result.stderr);
+    assert.deepEqual(api.seen.map((s) => s.promptBytes !== null), [true, false], 'second call dropped the prompt');
+    assert.equal(api.seen.length, 2, 'stops as soon as a complete transcript arrives');
+    assert.match(result.stdout, /8 actual-audio words/);
+  } finally { api.server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a truncated turbo transcript falls through to whisper-large-v3, and a 403 on the next model keeps the best answer', { skip: !hasFfmpeg }, async () => {
+  const api = await startApi((req, res, { model }) => {
+    if (model === 'whisper-large-v3') { res.writeHead(403); res.end('{"error":{"message":"model access"}}'); return; }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ text: 'x', words: words.slice(0, 5) })); // 5/8 words: 2.45 s of 4.2 s = 58 % < 65 %
+  });
+  const dir = fixture();
+  try {
+    const result = await runPython(api.base, dir);
+    assert.equal(result.code, 0, result.stderr); // script rescue still produces captions from the best (turbo) transcript
+    assert.match(fs.readFileSync(path.join(dir, 'out.vtt'), 'utf8'), /দেখুন/);
+    assert.deepEqual([...new Set(api.seen.map((s) => s.model))], ['whisper-large-v3-turbo', 'whisper-large-v3']);
+  } finally { api.server.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+});

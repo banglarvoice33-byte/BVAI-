@@ -4,7 +4,7 @@ import { callAiGateway } from './ai-gateway'
 export const SOCIAL_PLATFORMS = ['facebook', 'instagram', 'x', 'linkedin', 'telegram'] as const
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number]
 
-export const DEFAULT_SITE_URL = 'https://example.invalid'
+export const DEFAULT_SITE_URL = 'https://banglarvoice24news.com'
 
 export const DEFAULT_BEST_HOURS_BST: Record<SocialPlatform, number[]> = {
   facebook: [8, 13, 17, 21],

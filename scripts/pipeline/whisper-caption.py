@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 import unicodedata
 import urllib.request
 import urllib.error
@@ -302,30 +303,56 @@ def align_script_to_asr(script_words, asr_words, duration):
     return out, len(pairs) / n
 
 
+TRUNCATED_BELOW = 0.65     # build_vtt rejects a transcript whose last word ends before this share of the audio
+RETRY_BUDGET_S = 90        # no further attempt is started after this many seconds (the caller kills us at 150)
+
+
+def _coverage(payload, duration):
+    """Share of the audio covered by the transcript (end of its last word / duration)."""
+    words = payload.get('words') or []
+    return float(words[-1]['end']) / duration if words else 0.0
+
+
 def run_provider(provider, audio_bytes, prompt, script, duration):
     label, base, key, models, _family = provider
-    payload, last_error = None, None
     prompt = fit_prompt(prompt)
+    best, last_error = None, None
+    started = time.monotonic()
     for model in models:
-        try:
-            try:
-                payload = transcribe(label, base, key, model, audio_bytes, prompt)
-            except ApiHttpError as error:
-                # The prompt only improves spelling; if a provider still rejects it, caption without it
-                # (the script-agreement check below keeps the result honest).
-                if error.code == 400 and prompt and 'prompt' in str(error).lower():
-                    prompt = ''
-                    payload = transcribe(label, base, key, model, audio_bytes, prompt)
-                else:
-                    raise
-            break
-        except ApiHttpError as error:
-            last_error = error
-            if error.code not in (403, 404):
+        # A transcript that stops early is often a prompt echo (the prompt IS the narration, so the decoder believes it
+        # has already been said) or a weak model: retry once without the prompt, then with the next model, and keep the
+        # most complete answer. The script supplies the spelling, so the prompt is only a hint worth dropping.
+        for attempt_prompt in ([prompt, ''] if prompt else ['']):
+            if best is not None and time.monotonic() - started > RETRY_BUDGET_S:
                 break
-    if payload is None:
+            try:
+                try:
+                    payload = transcribe(label, base, key, model, audio_bytes, attempt_prompt)
+                except ApiHttpError as error:
+                    # The prompt only improves spelling; if a provider still rejects it, caption without it
+                    # (the script-agreement check below keeps the result honest).
+                    if error.code == 400 and attempt_prompt and 'prompt' in str(error).lower():
+                        prompt = attempt_prompt = ''
+                        payload = transcribe(label, base, key, model, audio_bytes, attempt_prompt)
+                    else:
+                        raise
+            except ApiHttpError as error:
+                last_error = error
+                break  # this model cannot be used; 403/404 moves to the next model, anything else ends the loop below
+            payload['words'] = _sanitize_words(payload.get('words') or [], duration)
+            if best is None or _coverage(payload, duration) > _coverage(best, duration):
+                best = payload
+            if _coverage(best, duration) >= TRUNCATED_BELOW or not attempt_prompt:
+                break
+        if best is not None and _coverage(best, duration) >= TRUNCATED_BELOW:
+            break
+        if last_error is not None and last_error.code not in (403, 404):
+            break
+        if best is not None and time.monotonic() - started > RETRY_BUDGET_S:
+            break
+    if best is None:
         raise last_error
-    payload['words'] = _sanitize_words(payload.get('words') or [], duration)
+    payload = best
     asr_error = None
     try:
         vtt = build_vtt(payload.get('words'), duration)

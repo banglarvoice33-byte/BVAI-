@@ -5,7 +5,7 @@ import { dhakaDayStartIso, fetchReadiness, type PlatformLimit } from '../../../.
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const BASE_URL = 'https://example.invalid';
+const BASE_URL = 'https://banglarvoice24news.com';
 const FACEBOOK_GRAPH_VERSION = 'v26.0';
 type Platform = 'facebook' | 'instagram' | 'x' | 'linkedin' | 'telegram' | 'tiktok';
 

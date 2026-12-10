@@ -15,6 +15,8 @@ export type VideoItem = {
   video_url?: string;
   embed_url?: string;
   youtube_id?: string;
+  /** True for pipeline-rendered 1080x1920 Shorts; they get a 9:16 frame instead of a letterboxed 16:9 one. */
+  vertical?: boolean;
   duration_sec?: number;
   is_live?: boolean;
   view_count?: number;
@@ -76,7 +78,7 @@ function Player({ video, locale = 'bn' }: { video?: VideoItem; locale?: 'bn' | '
     ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(video.youtube_id)}?autoplay=1&rel=0&modestbranding=1&playsinline=1`
     : video.embed_url || null;
   const hasDirectVideo = Boolean(video.video_url) && !src;
-  const isVertical = hasDirectVideo && !video.youtube_id;
+  const isVertical = video.vertical ?? (hasDirectVideo && !video.youtube_id);
   const poster = video.thumbnail_url || youtubeHqThumbnail(video.youtube_id);
   const posterFallback = youtubeHqThumbnail(video.youtube_id);
   const frameClass = `relative w-full overflow-hidden rounded-2xl border border-white/10 bg-black ${isVertical ? 'aspect-[9/16] max-w-[420px] mx-auto' : 'aspect-video'}`;

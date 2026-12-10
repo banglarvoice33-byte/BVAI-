@@ -35,7 +35,7 @@ export default function TermsPage() {
 
       <LegalSection id="acceptance" title="১. সম্মতি (Acceptance)">
         <LegalParagraph>
-          your-site.example ও বাংলার ভয়েস অ্যাপ ব্যবহার করলে আপনি এই শর্তাবলিতে আবদ্ধ হচ্ছেন। আপনি
+          banglarvoice24news.com ওয়েবসাইট ও সংশ্লিষ্ট বাংলার ভয়েস সেবা (ভিডিওসহ) ব্যবহার করলে আপনি এই শর্তাবলিতে আবদ্ধ হচ্ছেন। আপনি
           অপ্রাপ্তবয়স্ক হলে অভিভাবকের সম্মতিতে ব্যবহার করুন।
         </LegalParagraph>
       </LegalSection>

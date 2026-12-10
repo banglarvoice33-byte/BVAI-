@@ -40,8 +40,8 @@ export default function PrivacyPage() {
 
       <LegalSection id="scope" title="১. প্রযোজ্যতা (Scope)">
         <LegalParagraph>
-          এই নীতি প্রযোজ্য যখন আপনি your-site.example ওয়েবসাইট, বাংলার ভয়েস মোবাইল অ্যাপ (রিডার,
-          অ্যাডমিন, রিপোর্টার, স্টুডিও, টিভি) ব্যবহার করেন, অথবা আমাদের সাথে ইমেইল/ফর্মে যোগাযোগ করেন।
+          এই নীতি প্রযোজ্য যখন আপনি banglarvoice24news.com ওয়েবসাইট ও এর সংবাদ, ভিডিও ও ই-পেপার সেবা ব্যবহার
+          করেন, অথবা আমাদের সাথে ইমেইল/ফর্মে যোগাযোগ করেন।
         </LegalParagraph>
       </LegalSection>
 
@@ -85,6 +85,15 @@ export default function PrivacyPage() {
         <LegalParagraph>
           আমরা কখনো আপনার তথ্য <strong>তৃতীয় পক্ষের কাছে বিক্রি করি না, ভাড়া দিই না, বা বাণিজ্যিক
           ডেটাব্রোকারকে দিই না</strong> — এটি আমাদের স্থায়ী নীতি (We Never Sell Data).
+        </LegalParagraph>
+      </LegalSection>
+
+      <LegalSection id="video-embeds" title="৪ক. ভিডিও ও তৃতীয় পক্ষের সেবা (YouTube)">
+        <LegalParagraph>
+          আমাদের সংবাদ-ভিডিও YouTube-এ হোস্ট করা এবং এই সাইটে YouTube-এর গোপনীয়তা-বর্ধিত প্লেয়ার
+          (youtube-nocookie.com) দিয়ে দেখানো হয়। ভিডিও চালু করার আগে সাধারণত YouTube-এর সাথে ডেটা বিনিময় হয় না;
+          আপনি ভিডিও চালালে Google/YouTube তাদের নিজস্ব নীতি অনুযায়ী কুকি বা অনুরূপ প্রযুক্তি ব্যবহার করতে পারে।
+          বিস্তারিত: <a className="underline decoration-primary/40 underline-offset-4" href="https://policies.google.com/privacy" rel="noopener noreferrer" target="_blank">Google গোপনীয়তা নীতি</a>।
         </LegalParagraph>
       </LegalSection>
 

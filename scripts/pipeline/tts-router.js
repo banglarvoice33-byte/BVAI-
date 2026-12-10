@@ -43,6 +43,12 @@ async function withRetry(fn, text, a) {
 }
 
 
+/**
+ * Microsoft Edge TTS. One CLI call returns the audio AND sentence timings (`--write-subtitles`), so the caption fallback
+ * needs no second synthesis request. Production 2026-12-10: the old flow (router call + two more Edge calls for captions)
+ * tripped Microsoft's throttling (`edge_tts.exceptions.NoAudioReceived`) on every render. Returns { audio, subtitles };
+ * subtitles may be '' (the voice sent no boundary events) and is never a reason to fail the synthesis.
+ */
 async function tryEdgeTTS(text) {
   const { execFile } = await import('child_process');
   const { promisify } = await import('util');
@@ -51,13 +57,17 @@ async function tryEdgeTTS(text) {
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'edge-tts-'));
     const out = path.join(dir, 'speech.mp3');
+    const sub = path.join(dir, 'speech.srt');
     try {
-      await run('edge-tts', ['--voice', process.env.EDGE_TTS_VOICE || 'bn-BD-NabanitaNeural', '--rate', '+0%', '--pitch', '+0Hz', '-t', text, '--write-media', out], { timeout: 60000 });
+      await run('edge-tts', ['--voice', process.env.EDGE_TTS_VOICE || 'bn-BD-NabanitaNeural', '--rate', '+0%', '--pitch', '+0Hz', '-t', text, '--write-media', out, '--write-subtitles', sub], { timeout: 60000 });
       const audio = fs.readFileSync(out);
       if (audio.length < 256) throw new Error('Edge TTS empty audio');
-      return audio;
-    } catch (error) { lastError = error; if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 250 * attempt)); }
-    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+      return { audio, subtitles: fs.existsSync(sub) ? fs.readFileSync(sub, 'utf8') : '' };
+    } catch (error) {
+      lastError = error;
+      // Throttling clears in seconds, not milliseconds: the old 250 ms pause just burned the three attempts.
+      if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, num('EDGE_TTS_RETRY_BACKOFF_MS', 1500) * attempt));
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
   throw lastError || new Error('Edge TTS failed');
 }
@@ -187,7 +197,9 @@ export async function synthesizeVoiceRouted(text, opts = {}) {
   for (const a of attempts) {
     if (isOpen(a)) { skipped += 1; console.warn(`[tts-router] ${breakerId(a)} skipped: circuit open`); continue; }
     try {
-      const buf = a.provider === 'edgeTTS' ? await a.fn(text, a) : await withRetry(a.fn, text, a); // edge-tts already retries 3x itself
+      let buf; let subtitles = '';
+      if (a.provider === 'edgeTTS') ({ audio: buf, subtitles } = await a.fn(text, a)); // edge-tts already retries 3x itself
+      else buf = await withRetry(a.fn, text, a);
       recordSuccess(a);
       if (opts.outFile) {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tts-normalize-'));
@@ -196,7 +208,7 @@ export async function synthesizeVoiceRouted(text, opts = {}) {
           execFileSync('ffmpeg', ['-y','-v','error','-i',raw,'-vn','-c:a','libmp3lame','-ar','44100','-b:a','128k',opts.outFile], { timeout: 120000 });
         } finally { fs.rmSync(dir, { recursive: true, force: true }); }
       }
-      return { audio: opts.outFile ? fs.readFileSync(opts.outFile) : buf, provider: a.provider, keyIndex: a.index, chars: text.length };
+      return { audio: opts.outFile ? fs.readFileSync(opts.outFile) : buf, provider: a.provider, keyIndex: a.index, chars: text.length, ...(subtitles ? { subtitles } : {}) };
     } catch (e) {
       recordFailure(a);
       console.warn(`[tts-router] ${breakerId(a)} failed: ${e.message}`);

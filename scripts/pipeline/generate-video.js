@@ -17,7 +17,7 @@ import { captionGuard } from './caption-qc.mjs';
 import { synthesizeVoice, audioDuration, scrubSecrets } from './voice-captions.js';
 import { buildNarration, contentKey, scriptHash, sourceNameBn, CTA } from './video-script.mjs';
 import { normalizeSpeechText as normalizeBanglaForTts } from './bangla-speech.mjs';
-import { candidates, download } from './media-sources.mjs';
+import { candidates, download, searchHealthSummary } from './media-sources.mjs';
 import { prepareFonts, renderBrandOverlay, renderHeadlineBig, renderHeadlineSmall, renderEndCard, renderCreditStrip, publicHost, renderSegment, composeFinal, planScenes, prepareSceneOverlays, renderScene, joinScenes, probeDuration, FONT_FAMILY } from './video-compose.mjs';
 import { inspectRender } from './upload-supabase-video.mjs';
 import { createRenderHeartbeat } from './render-heartbeat.mjs';
@@ -124,18 +124,25 @@ function usableMedia(file, kind) {
 }
 
 /** Pull licence-checked candidates until enough are reserved. A reservation failure (already used) just skips the asset. */
-async function gatherMedia(db, claim, article, jobDir, need, beat, source = { candidates, download }) {
+async function gatherMedia(db, claim, article, jobDir, need, beat, source = { candidates, download, health: searchHealthSummary }) {
   const dir = path.join(jobDir, 'dl');
   fs.mkdirSync(dir, { recursive: true });
   const picked = [];
   const deadline = Date.now() + Number(process.env.VIDEO_MEDIA_BUDGET_MS || 150000);
   let tried = 0;
+  // Why a search kept so few assets: previously every rejection below was silent, so "0 footage" could not be diagnosed.
+  const rejected = {};
+  const samples = [];
+  const reject = (why, candidate) => {
+    rejected[why] = (rejected[why] || 0) + 1;
+    if (why === 'irrelevant' && samples.length < 2) samples.push(`${candidate.provider}:${String(candidate.title).slice(0, 40)}`);
+  };
   try {
     for await (const candidate of source.candidates(article)) {
       if (picked.length >= need || tried >= 45 || Date.now() > deadline) break;
       tried++;
       const relevance=rankVisuals({spoken_text:article.title_bn+' '+String(article.content_bn || '').slice(0,1200)},[candidate])[0];
-      if(!relevance?.rights || relevance.score<=0)continue;
+      if(!relevance?.rights || relevance.score<=0){reject(relevance?.rights ? 'irrelevant' : 'rights', candidate);continue;}
       const file = path.join(dir, `m${tried}.${extensionFor(candidate)}`);
       try {
         const info = await source.download(candidate, file, fs);
@@ -151,12 +158,14 @@ async function gatherMedia(db, claim, article, jobDir, need, beat, source = { ca
       } catch (error) {
         fs.rmSync(file, { force: true });
         if (error.code === 'RENDER_LEASE_LOST' || /invalid_(broll|visual|perceptual)_claim/.test(error.message)) throw error; // lease lost: stop
+        reject(String(error?.message || error).replace(/\s+/g, ' ').slice(0, 40), candidate);
       }
     }
   } catch (error) {
     if (error.code === 'RENDER_LEASE_LOST' || /invalid_(broll|visual|perceptual)_claim/.test(error.message)) throw error;
     log('   ⚠️ media search interrupted:', error.message);
   }
+  log(`   🔎 media search: ${tried} candidate(s) tried, ${picked.length}/${need} kept; rejected ${JSON.stringify(rejected)}${samples.length ? ` e.g. ${samples.join(' | ')}` : ''}; providers: ${source.health?.() ?? 'n/a'}`);
   return picked;
 }
 

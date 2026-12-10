@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { t, type Locale } from '@/lib/i18n';
 
-const EMAIL = 'operator@example.invalid';
+const EMAIL = 'info@banglarvoice24news.com';
 
 export function Footer({ locale = 'bn' as Locale }: { locale?: Locale } = {}) {
   const isEn = locale === 'en';

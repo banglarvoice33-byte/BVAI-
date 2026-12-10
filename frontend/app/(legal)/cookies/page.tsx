@@ -53,6 +53,13 @@ export default function CookiesPage() {
         />
       </LegalSection>
 
+      <LegalSection id="video" title="২ক. ভিডিও প্লেয়ার (YouTube)">
+        <LegalParagraph>
+          ভিডিও দেখানোর জন্য YouTube-এর গোপনীয়তা-বর্ধিত এমবেড (youtube-nocookie.com) ব্যবহার করা হয়। আপনি প্লে বোতামে
+          চাপ দিলে YouTube নিজস্ব কুকি সেট করতে পারে; এগুলো Google-এর নীতির অধীন। ভিডিও না চালালে এই কুকি সেট হয় না।
+        </LegalParagraph>
+      </LegalSection>
+
       <LegalSection id="doubleclick" title="৩. Google AdSense ও DoubleClick">
         <LegalParagraph>
           আমরা Google AdSense ব্যবহার করি। AdSense/Google-এর DoubleClick কুকি আপনার ব্রাউজিং ইতিহাসের

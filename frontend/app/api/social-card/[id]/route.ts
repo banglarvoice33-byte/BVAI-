@@ -103,7 +103,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
       <text x="80" y="350" fill="#d1fae5" font-size="22" font-family=${JSON.stringify(BENGALI_SANS_STACK)}>${escapeXml(categoryLabel(article.category_key))}</text>
       ${headline}
       <rect x="80" y="575" width="1040" height="2" fill="#34d399" opacity=".9"/>
-      <text x="80" y="610" fill="white" opacity=".85" font-size="18" font-family="DejaVu Sans, sans-serif">your-site.example</text>
+      <text x="80" y="610" fill="white" opacity=".85" font-size="18" font-family="DejaVu Sans, sans-serif">banglarvoice24news.com</text>
     </svg>`);
     const output = await base.composite([{ input: svg }]).png().toBuffer();
     return new Response(new Uint8Array(output), {

@@ -166,7 +166,7 @@ export async function POST(req: Request) {
   const requestedStatus = asText(body.status) || 'pending';
   let mapped = rewriteFallback ? mapStatus('pending') : mapStatus(requestedStatus);
   const imageUrl =
-    asText(body.imageUrl) || 'https://example.invalid/banglar-voice-logo.png';
+    asText(body.imageUrl) || 'https://banglarvoice24news.com/banglar-voice-logo.png';
   const imageCredit = asText(body.imageCredit) || asText(body.imageAlt) || 'বাংলার ভয়েস';
   const imageLicense = asText(body.imageLicense);
   const imageSource = asText(body.imageSource);

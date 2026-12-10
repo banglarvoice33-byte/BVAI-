@@ -96,7 +96,7 @@ async function safeFetch<T>(url: string, timeoutMs = 4000, empty: T): Promise<T>
             url,
             process.env.VERCEL_URL
               ? `https://${process.env.VERCEL_URL}`
-              : process.env.NEXT_PUBLIC_SITE_URL || 'https://example.invalid',
+              : process.env.NEXT_PUBLIC_SITE_URL || 'https://banglarvoice24news.com',
           ).toString()
         : url;
     const r = await fetch(requestUrl, {

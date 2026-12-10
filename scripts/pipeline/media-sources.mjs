@@ -87,11 +87,33 @@ export function buildQueries({ title_bn = '', content_bn = '', category_key = ''
   return { category, topics, queries, sensitive };
 }
 
+// HTTP outcome per provider host. A 401/403/429 used to vanish here (getJson returned null), so "no footage" was
+// unexplainable. Only the hostname is kept: API keys travel in the query string and must never reach a log.
+const health = new Map();
+function noteHealth(url, status, label) {
+  try {
+    const host = label || new URL(url).hostname.replace(/^www\./, '');
+    const entry = health.get(host) || { ok: 0, failed: 0, last: '' };
+    if (label) entry.last = status;
+    else if (status >= 200 && status < 300) entry.ok++;
+    else { entry.failed++; entry.last = status ? `HTTP ${status}` : 'network error'; }
+    health.set(host, entry);
+  } catch { /* an unparsable URL is not worth failing a search for */ }
+}
+/** One line for the render log, e.g. "pixabay.com: 0 ok, 4 failed (last HTTP 429); pexels.com: no API key". */
+export function searchHealthSummary() {
+  return [...health].map(([host, e]) => (e.ok || e.failed ? `${host}: ${e.ok} ok${e.failed ? `, ${e.failed} failed (last ${e.last})` : ''}` : `${host}: ${e.last}`)).join('; ') || 'no provider request made';
+}
+
 async function getJson(url, headers = {}) {
-  const res = await fetch(url, {
-    headers: { Accept: 'application/json', 'User-Agent': UA, ...headers },
-    signal: AbortSignal.timeout(20_000),
-  });
+  let res;
+  try {
+    res = await fetch(url, {
+      headers: { Accept: 'application/json', 'User-Agent': UA, ...headers },
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch (error) { noteHealth(url, 0); throw error; }
+  noteHealth(url, res.status);
   if (!res.ok) return null;
   try {
     return await res.json();
@@ -179,7 +201,7 @@ async function* fromWikimedia(query, { video = true, image = true } = {}) {
 
 async function* fromPexels(query) {
   const key = process.env.PEXELS_API_KEY || '';
-  if (!key) return;
+  if (!key) { noteHealth('', 'no API key', 'pexels.com'); return; }
 
   const vdata = await getJson(
     `https://api.pexels.com/v1/videos/search?query=${encodeURIComponent(query)}&per_page=6&orientation=landscape`,
@@ -227,7 +249,7 @@ async function* fromPexels(query) {
 
 async function* fromPixabay(query) {
   const key = process.env.PIXABAY_API_KEY || '';
-  if (!key) return;
+  if (!key) { noteHealth('', 'no API key', 'pixabay.com'); return; }
 
   const vdata = await getJson(
     `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(query)}&per_page=6`,
