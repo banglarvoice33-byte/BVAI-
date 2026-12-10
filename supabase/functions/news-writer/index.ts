@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { verifyServiceCredential } from "../_shared/service-auth.ts";
+import { withGuidelines } from "../_shared/ai-guidelines.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -273,10 +274,10 @@ JSON:
               additionalProperties: false,
             },
           },
-        messages: [
+        messages: withGuidelines([
           { role: "system", content: system },
           { role: "user", content: user },
-        ],
+        ]),
       }),
       signal: AbortSignal.timeout(18000),
     });

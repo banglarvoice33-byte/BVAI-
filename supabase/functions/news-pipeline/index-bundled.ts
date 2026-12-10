@@ -1,4 +1,5 @@
 import { verifyServiceCredential } from "../_shared/service-auth.ts";
+import { withGuidelines } from "../_shared/ai-guidelines.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -143,10 +144,10 @@ async function tryOpenRouter(orKey: string, systemPrompt: string, userPrompt: st
         model: "nvidia/nemotron-3-super-120b-a12b:free",
         temperature: 0.3,
         max_tokens: 3000,
-        messages: [
+        messages: withGuidelines([
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
-        ],
+        ]),
       }),
       signal: AbortSignal.timeout(45000),
     });
@@ -211,10 +212,10 @@ Output শুধু JSON:
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${groqKey}` },
       body: JSON.stringify({
         model: AI_MODEL, temperature: 0.3, max_tokens: 1800,
-        messages: [
+        messages: withGuidelines([
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
-        ],
+        ]),
       }),
       signal: AbortSignal.timeout(30000),
     });

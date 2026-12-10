@@ -4,6 +4,7 @@
 // =============================================================================
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { withGuidelines } from "./ai-guidelines.ts";
 
 export interface ChatOptions {
   baseUrl: string;
@@ -35,10 +36,10 @@ export async function chat(opts: ChatOptions): Promise<string> {
       model: opts.model,
       temperature: opts.temperature ?? 0.3,
       max_tokens: opts.maxTokens ?? 800,
-      messages: [
+      messages: withGuidelines([
         { role: "system", content: opts.systemPrompt },
         { role: "user", content: opts.userPrompt },
-      ],
+      ]),
     }),
   });
 

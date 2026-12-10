@@ -13,6 +13,7 @@
 import { findGeoEntities, placeQueries } from './geo-names.mjs';
 import { commonsRights, hasAttribution } from './media-license.mjs';
 import { tokenize } from './english-match.mjs';
+import { withGuidelines } from './ai-guidelines.mjs';
 
 const WIKIDATA = 'https://www.wikidata.org/w/api.php';
 const COMMONS = 'https://commons.wikimedia.org/w/api.php';
@@ -99,7 +100,7 @@ export async function extractEntitiesWithLlm(article, deps = {}) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}`, 'User-Agent': ENTITY_UA },
         body: JSON.stringify({ model, temperature: 0, max_tokens: 500, response_format: { type: 'json_object' },
-          messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: `Title: ${title}\nText: ${body}` }] }),
+          messages: withGuidelines([{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: `Title: ${title}\nText: ${body}` }]) }),
         signal: AbortSignal.timeout(deps.llmTimeoutMs ?? 15_000),
       });
       if (res.status === 400 || res.status === 404) continue; // model retired / JSON mode unsupported: try the next one

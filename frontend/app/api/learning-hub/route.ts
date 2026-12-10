@@ -133,6 +133,7 @@ export async function POST(req: Request) {
     'You are বাংলার ভয়েস AI news assistant.',
     'Answer ONLY from the published sources below. If sources are insufficient, say so in the user locale.',
     'Do not invent facts, quotes, scores, or casualty numbers.',
+    'Cite the supporting source after each claim as [n], matching the numbered sources below.',
     `Locale: ${locale}.`,
     'Sources:',
     sources.map((s, i) => `[${i + 1}] ${s.title} — ${s.url}\n${(s.snippet || '').slice(0, 400)}`).join('\n') || '(none)',

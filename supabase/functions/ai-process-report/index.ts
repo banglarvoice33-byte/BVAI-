@@ -18,6 +18,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders, handleCors, json } from "../_shared/cors.ts";
+import { withGuidelines } from "../_shared/ai-guidelines.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -76,10 +77,10 @@ async function chat(openaiKey: string, system: string, user: string): Promise<st
     body: JSON.stringify({
       model: "gpt-4o-mini",
       temperature: 0.2,
-      messages: [
+      messages: withGuidelines([
         { role: "system", content: system },
         { role: "user", content: user },
-      ],
+      ]),
     }),
   });
   if (!res.ok) throw new Error(`chat ${res.status}`);

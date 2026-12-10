@@ -4,6 +4,7 @@
 // =============================================================================
 
 import type { WorkerConfig } from "../config.js";
+import { withGuidelines } from "../lib/ai-guidelines.js";
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -25,10 +26,10 @@ export async function chat(
     body: JSON.stringify({
       model: cfg.chatAiModel,
       temperature,
-      messages: [
+      messages: withGuidelines([
         { role: "system", content: system },
         { role: "user", content: user },
-      ],
+      ]),
     }),
   });
   if (!res.ok) throw new Error(`chat ${res.status}: ${await res.text()}`);

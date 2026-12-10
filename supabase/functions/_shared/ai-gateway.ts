@@ -1,3 +1,5 @@
+import { guidelinesFor, withGuidelines } from './ai-guidelines.ts'
+
 type GatewayMessage = {
   role: 'system' | 'user' | 'assistant'
   content: string
@@ -43,7 +45,8 @@ export async function callAiGateway(input: {
     },
     body: JSON.stringify({
       task: input.task,
-      messages: input.messages,
+      // Karpathy-derived operating rules reach EVERY gateway task (chat, rewrite, social copy, ...) as a leading system message.
+      messages: withGuidelines(input.messages, guidelinesFor(input.task)),
       ...(input.model ? { model: input.model } : {}),
       ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
       ...(input.maxTokens !== undefined ? { max_tokens: input.maxTokens } : {}),
