@@ -47,7 +47,6 @@ const nextConfig = {
   eslint: { ignoreDuringBuilds: false },
   typescript: { ignoreBuildErrors: false },
   outputFileTracingRoot: path.join(__dirname),
-  output: 'standalone',
   poweredByHeader: false,
 }
 module.exports = nextConfig
