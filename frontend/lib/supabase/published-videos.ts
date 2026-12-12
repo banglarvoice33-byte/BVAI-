@@ -43,7 +43,7 @@ export async function readPublishedVideos(articleId: string | null = null, limit
       // keeps working after the temporary Supabase/Render files are purged (scripts/pipeline/storage-retention.mjs).
       const youtubeId = typeof video.youtube_id === 'string' && YOUTUBE_ID.test(video.youtube_id) ? video.youtube_id : undefined;
       const storagePath = pathByVideo.get(video.id);
-      let playbackUrl = youtubeId ? null : video.video_url || null;
+      let playbackUrl = youtubeId ? undefined : video.video_url || undefined;
       if (!youtubeId && storagePath) {
         const { data: signed, error: signedError } = await supabase.storage.from('reels').createSignedUrl(storagePath, 3600);
         if (signedError) return null;
