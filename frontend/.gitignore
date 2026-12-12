@@ -15,3 +15,4 @@ frontend/.next/
 # Track only safe configuration templates
 !**/.env.example
 !.env.example
+.open-next

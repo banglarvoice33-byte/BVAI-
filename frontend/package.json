@@ -10,7 +10,9 @@
     "lint": "next lint",
     "test": "vitest run",
     "check:publish-gate": "cmp -s lib/publish-gate.ts ../worker/src/lib/publish-gate.ts",
-    "validate:env": "node ../scripts/validate-env.mjs"
+    "validate:env": "node ../scripts/validate-env.mjs",
+    "build:cf": "opennextjs-cloudflare build",
+    "deploy:cf": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
