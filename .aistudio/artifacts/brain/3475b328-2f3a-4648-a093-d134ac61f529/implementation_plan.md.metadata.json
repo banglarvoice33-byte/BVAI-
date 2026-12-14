@@ -1,6 +1,0 @@
-{
-  "summary":  "Implementation plan for the BVAI Broadcast Autonomy Studio and DevOps Deployment Workbench, combining an interactive Bangla newsroom blueprint studio (powered by Gemini), a verified conflict-free Python + FFmpeg v2.0 production bundle generator (dual Supabase queue worker and standalone folder-watcher, Sarvam/Edge-TTS + Whisper, YouTube Data API v3 auto-publish after QC), one-click ZIP archive download, and GitHub OAuth repository exporter.",
-  "updatedAt":  "2026-12-14T03:53:49.402778629Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}
