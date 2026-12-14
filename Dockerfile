@@ -26,7 +26,7 @@ COPY run-bvai.sh ./run-bvai.sh
 # Pre-flight validation
 RUN test -f frontend/public/fonts/HindSiliguri-Regular.ttf \
   && test -f frontend/public/fonts/HindSiliguri-Bold.ttf \
-  && python3 -m py_compile python_engine/src/*.py scripts/pipeline/render-health-server.py \
+  && PYTHONPATH=/app/python_engine python3 -c "import src.orchestrator" scripts/pipeline/render-health-server.py \
   && chmod +x run-bvai.sh scripts/pipeline/render-loop.sh \
   && mkdir -p /app/temp_assets /app/logs /app/input /app/output /app/failed \
   && chown -R node:node /app
