@@ -1,5 +1,6 @@
 FROM docker.io/library/node:22-bookworm-slim
 
+# Install only FFmpeg, SVG renderer, Bengali fonts & Python Edge-TTS
 RUN apt-get update && apt-get install -y --no-install-recommends \
   ffmpeg librsvg2-bin fontconfig fonts-noto-core \
   python3 python3-pip util-linux ca-certificates \
@@ -8,19 +9,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
+# Install only production dependencies (skip Vite/React build)
 COPY package.json package-lock.json ./
-RUN npm install --legacy-peer-deps
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
-COPY . .
-RUN npm run build
+# Copy only video pipeline scripts, fonts, and runner
+COPY scripts/pipeline/ ./scripts/pipeline/
+COPY frontend/public/fonts/ ./frontend/public/fonts/
+COPY run-bvai.sh ./run-bvai.sh
 
-RUN chmod +x run-bvai.sh scripts/pipeline/render-loop.sh 2>/dev/null || true \
+RUN chmod +x run-bvai.sh scripts/pipeline/render-loop.sh \
   && mkdir -p /app/temp_assets /app/logs \
   && chown -R node:node /app
 
 EXPOSE 10000
 ENV NODE_ENV=production \
-  NODE_OPTIONS="--max-old-space-size=160" \
   MALLOC_ARENA_MAX=2 \
   PYTHONUNBUFFERED=1 \
   VIDEO_PUBLISH_MODE=distribute \
@@ -35,6 +38,4 @@ ENV NODE_ENV=production \
   VIDEO_MAXRATE_KBPS=6000
 
 USER node
-
-# Run Broadcast Studio web server on PORT 10000 and video render worker in background
-CMD ["sh", "-c", "bash scripts/pipeline/render-loop.sh & PORT=${PORT:-10000} exec npx tsx server.ts"]
+CMD ["bash", "scripts/pipeline/render-loop.sh"]
