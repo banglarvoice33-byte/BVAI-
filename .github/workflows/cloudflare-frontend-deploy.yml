@@ -29,13 +29,16 @@ jobs:
         run: |
           npm ci --legacy-peer-deps
           npm run pages:build
-      - name: Sync Secrets & Deploy to Cloudflare Worker (bvai)
+      - name: Deploy Worker (bvai) & Sync Secrets
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
+          # Auto-detect the exact Account ID linked to this API token
+          DETECTED_ID=$(npx wrangler whoami | grep -oE '[a-f0-9]{32}' | head -n 1)
+          echo "Detected Account ID: $DETECTED_ID"
+          export CLOUDFLARE_ACCOUNT_ID="$DETECTED_ID"
+          npx wrangler deploy
           printf "%s" "$SUPABASE_URL" | npx wrangler secret put SUPABASE_URL
           printf "%s" "$SUPABASE_SERVICE_ROLE_KEY" | npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-          npx wrangler deploy
