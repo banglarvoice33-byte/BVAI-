@@ -1,36 +1,39 @@
 FROM docker.io/library/node:22-bookworm-slim
 
-# Install FFmpeg, SVG renderer, Bengali fonts & Python Edge-TTS
+# Install FFmpeg, SVG renderer, Bengali fonts, ExifTool & Python3
 RUN apt-get update && apt-get install -y --no-install-recommends \
   ffmpeg librsvg2-bin fontconfig fonts-noto-core \
-  python3 python3-pip util-linux ca-certificates \
-  && pip3 install --no-cache-dir --break-system-packages edge-tts \
-  && python3 -c "import edge_tts" \
+  python3 python3-pip util-linux ca-certificates libimage-exiftool-perl \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# Install ONLY the exact packages needed by the video pipeline (zero Vite/React conflicts)
+# Install Python dependencies for the new broadcast engine + edge-tts
+COPY python_engine/requirements.txt ./python_engine/requirements.txt
+RUN pip3 install --no-cache-dir --break-system-packages -r python_engine/requirements.txt edge-tts
+
+# Install minimal Node dependencies for legacy/vault bridge if needed
 RUN npm init -y && npm pkg set type="module" \
   && npm install --omit=dev --ignore-scripts --no-audit --no-fund \
      @supabase/supabase-js pg dotenv
 
-# Copy ONLY the video pipeline scripts, Bengali fonts, and entry script
+# Copy new Python Broadcast Engine, pipeline scripts, Bengali fonts & runner
+COPY python_engine/ ./python_engine/
 COPY scripts/pipeline/ ./scripts/pipeline/
 COPY frontend/public/fonts/ ./frontend/public/fonts/
 COPY run-bvai.sh ./run-bvai.sh
 
-# Pre-flight validation inside Docker build so any missing file fails immediately
+# Pre-flight validation
 RUN test -f frontend/public/fonts/HindSiliguri-Regular.ttf \
   && test -f frontend/public/fonts/HindSiliguri-Bold.ttf \
-  && python3 -m py_compile scripts/pipeline/render-health-server.py \
-  && node --check scripts/pipeline/generate-video.js \
+  && python3 -m py_compile python_engine/src/*.py scripts/pipeline/render-health-server.py \
   && chmod +x run-bvai.sh scripts/pipeline/render-loop.sh \
-  && mkdir -p /app/temp_assets /app/logs \
+  && mkdir -p /app/temp_assets /app/logs /app/input /app/output /app/failed \
   && chown -R node:node /app
 
 EXPOSE 10000
 ENV NODE_ENV=production \
+  PYTHONPATH=/app/python_engine \
   MALLOC_ARENA_MAX=2 \
   PYTHONUNBUFFERED=1 \
   VIDEO_PUBLISH_MODE=distribute \
