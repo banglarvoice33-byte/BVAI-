@@ -2,6 +2,7 @@ node_modules
 dist
 src
 server
+supabase
 .git
 .github
 .env*
@@ -12,3 +13,5 @@ server
 *.zip
 *.mp3
 *.mp4
+package-lock.json
+bun.lock
