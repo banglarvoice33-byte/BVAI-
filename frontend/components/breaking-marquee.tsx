@@ -1,84 +1,115 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+import { createBrowserClient } from '@supabase/ssr';
+import { resolveBreakingTicker, FALLBACK_TICKER_TEXT } from '@/lib/breaking-ticker';
 import { t, type Locale } from '@/lib/i18n';
-import { FALLBACK_TICKER_TEXT, resolveBreakingTicker } from '@/lib/breaking-ticker';
 
-/** Editorial ticker with article fallbacks and realtime refresh. */
 export function BreakingMarquee({ locale = 'bn' as Locale }: { locale?: Locale }) {
   const [texts, setTexts] = useState<string[]>([FALLBACK_TICKER_TEXT[locale]]);
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     try {
-      const v = localStorage.getItem('bv-ticker-paused');
-      if (v === '1') setPaused(true);
-    } catch {}
+      setPaused(window.localStorage.getItem('bv_ticker_paused') === '1');
+    } catch {
+      // Ignore storage errors
+    }
   }, []);
 
   const togglePaused = () => {
     setPaused((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem('bv-ticker-paused', next ? '1' : '0');
-      } catch {}
+        window.localStorage.setItem('bv_ticker_paused', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
       return next;
     });
   };
 
   useEffect(() => {
-    let sb: ReturnType<typeof createClient>;
-    try {
-      sb = createClient();
-    } catch {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!url || !key) {
       setTexts([FALLBACK_TICKER_TEXT[locale]]);
       return;
     }
 
+    const sb = createBrowserClient(url, key);
     let disposed = false;
+
     const load = async () => {
-      const result = await resolveBreakingTicker({
-        activeTicker: async () => {
-          const { data, error } = await sb
-            .from('breaking_ticker')
-            .select('text_bn, is_active, updated_at')
-            .eq('is_active', true)
-            .order('updated_at', { ascending: false })
-            .limit(10);
-          return { data, error };
+      try {
+        const nowIso = new Date().toISOString();
+        const priorityRes = await sb
+          .from('breaking_tickers')
+          .select('text_bn, text_en')
+          .eq('is_active', true)
+          .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+          .order('priority', { ascending: true })
+          .order('updated_at', { ascending: false })
+          .limit(5);
+        if (!priorityRes.error && priorityRes.data && priorityRes.data.length > 0) {
+          const items = priorityRes.data
+            .map((r) => (locale === 'en' ? r.text_en || r.text_bn : r.text_bn || r.text_en) || '')
+            .map((s) => s.trim())
+            .filter(Boolean);
+          if (items.length > 0 && !disposed) {
+            setTexts(items);
+            return;
+          }
+        }
+      } catch {
+        // Fallback smoothly to resolveBreakingTicker hierarchy
+      }
+
+      const result = await resolveBreakingTicker(
+        {
+          activeTicker: async () => {
+            const { data, error } = await sb
+              .from('breaking_ticker')
+              .select('text_bn')
+              .eq('id', 1)
+              .eq('is_active', true);
+            return { data, error };
+          },
+          breakingArticles: async () => {
+            const { data, error } = await sb
+              .from('articles')
+              .select('title_bn, title_en')
+              .eq('status', 'published')
+              .eq('is_breaking', true)
+              .gte('published_at', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
+              .order('published_at', { ascending: false })
+              .limit(5);
+            return { data, error };
+          },
+          recentArticles: async () => {
+            const { data, error } = await sb
+              .from('articles')
+              .select('title_bn, title_en')
+              .eq('status', 'published')
+              .gte('published_at', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
+              .order('published_at', { ascending: false })
+              .limit(5);
+            return { data, error };
+          },
         },
-        breakingArticles: async () => {
-          const { data, error } = await sb
-            .from('articles')
-            .select('title_bn, title_en')
-            .eq('status', 'published')
-            .eq('is_breaking', true)
-            .gte('published_at', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
-            .order('published_at', { ascending: false })
-            .limit(5);
-          return { data, error };
-        },
-        recentArticles: async () => {
-          const { data, error } = await sb
-            .from('articles')
-            .select('title_bn, title_en')
-            .eq('status', 'published')
-            .gte('published_at', new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
-            .order('published_at', { ascending: false })
-            .limit(5);
-          return { data, error };
-        },
-      }, locale);
+        locale,
+      );
       if (!disposed) setTexts(result);
     };
 
     void load();
     const poll = setInterval(load, 60000);
     const channel = sb
-      .channel('breaking_ticker')
+      .channel('breaking_ticker_realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'breaking_ticker' }, load)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'breaking_tickers' }, load)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'articles' }, load)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'editorial_articles' }, load)
       .subscribe();
 
     return () => {
@@ -88,23 +119,18 @@ export function BreakingMarquee({ locale = 'bn' as Locale }: { locale?: Locale }
     };
   }, [locale]);
 
-  const loopTexts = texts.length >= 3 ? texts : [...texts, ...texts, ...texts].slice(0, 6);
+  const loopTexts = texts.length > 0 ? texts : [FALLBACK_TICKER_TEXT[locale]];
 
+  /* WCAG AAA: #FFFFFF text on #7F1D1D track (9.8:1) and #5C1111 badge (12.6:1) */
   return (
-    <div className="group relative flex h-9 overflow-hidden bg-[#CC0000]">
-      <div
-        className="z-20 flex h-full shrink-0 items-center bg-black px-6 shadow-[6px_0_12px_rgba(0,0,0,0.4)]"
-        role="status"
-        aria-label={t(locale, 'breaking_badge')}
-      >
-        <span className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.18em] text-white">
-          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#CC0000]" aria-hidden />
-          {t(locale, 'breaking_badge')}
-        </span>
+    <div className="relative flex h-9 items-center overflow-hidden border-b border-white/15 bg-[#7F1D1D] text-white">
+      <div className="z-20 flex h-full shrink-0 items-center bg-[#5C1111] px-3 text-[11px] font-extrabold uppercase tracking-[0.14em] text-white">
+        {t(locale, 'breaking_badge')}
       </div>
+
       <div
-        className="relative h-full flex-1 overflow-hidden bg-[#CC0000]"
-        role="region"
+        className="group relative flex-1 overflow-hidden h-full"
+        aria-live="polite"
         aria-label={t(locale, 'marquee_aria')}
       >
         <p className="sr-only">{loopTexts.join(' • ')}</p>
@@ -114,11 +140,15 @@ export function BreakingMarquee({ locale = 'bn' as Locale }: { locale?: Locale }
             style={{ animationPlayState: paused ? 'paused' : 'running' }}
           >
             {[0, 1].map((copy) => (
-              <span key={copy} className="flex items-center whitespace-nowrap text-sm font-medium text-white" aria-hidden>
+              <span
+                key={copy}
+                className="flex items-center whitespace-nowrap text-xs sm:text-sm font-medium text-white"
+                aria-hidden
+              >
                 {loopTexts.map((text, index) => (
                   <span key={`${copy}-${index}`} className="flex items-center">
                     {text}
-                    <span className="mx-8 h-1 w-1 shrink-0 rounded-full bg-white/60" />
+                    <span className="mx-6 text-white/75">/</span>
                   </span>
                 ))}
               </span>
@@ -126,12 +156,13 @@ export function BreakingMarquee({ locale = 'bn' as Locale }: { locale?: Locale }
           </div>
         </div>
       </div>
+
       <button
         type="button"
         aria-pressed={paused}
         aria-label={paused ? 'চালু করুন' : 'থামান'}
         onClick={togglePaused}
-        className="z-20 flex h-full shrink-0 items-center bg-black px-3 text-xs font-bold text-white"
+        className="z-20 flex h-full shrink-0 items-center bg-[#111110] px-3 text-xs font-bold text-white hover:bg-black transition-colors"
       >
         {paused ? '▶' : '❚❚'}
       </button>

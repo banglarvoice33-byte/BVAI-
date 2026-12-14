@@ -1,66 +1,57 @@
 'use client';
 
-import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { t, translateCategory, type Locale } from '@/lib/i18n';
 
 export type Article = {
+  source_url?: string | null;
   id?: string;
   slug?: string;
   title: string;
   summary?: string;
   category?: string;
   image_url?: string;
+  image_alt_bn?: string;
   image_credit?: string;
-  read_time?: number;
+  image_is_representational?: boolean;
   published_at?: string;
   author?: string;
   source_name?: string;
-  source_url?: string;
-  image_is_representational?: boolean;
-  origin?: 'aggregated' | 'original';
+  read_time?: number;
+  origin?: string;
+  editorial_tier?: 'lead' | 'secondary' | 'opinion' | 'analysis' | 'brief';
+  is_live_developing?: boolean;
 };
 
-const fmtNum = (s: string | number, locale: Locale): string =>
-  locale === 'bn'
-    ? String(s).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[+d])
-    : String(s);
+const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+
+function fmtNum(n: number | string, locale: Locale): string {
+  const s = String(n);
+  return locale === 'en' ? s : s.replace(/[0-9]/g, (d) => BN_DIGITS[+d]);
+}
 
 function timeAgo(iso: string | undefined, locale: Locale): string {
   if (!iso) return '';
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return '';
-  const mins = Math.max(1, Math.round((Date.now() - then) / 60000));
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.max(1, Math.floor(diff / 60000));
   if (mins < 60) return `${fmtNum(mins, locale)} ${t(locale, 'time_ago_minutes')}`;
-  const hrs = Math.round(mins / 60);
+  const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${fmtNum(hrs, locale)} ${t(locale, 'time_ago_hours')}`;
-  return `${fmtNum(Math.round(hrs / 24), locale)} ${t(locale, 'time_ago_days')}`;
+  return `${fmtNum(Math.floor(hrs / 24), locale)} ${t(locale, 'time_ago_days')}`;
 }
 
 function ClientTimeAgo({ iso, locale, className }: { iso?: string; locale: Locale; className?: string }) {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    setTick(1);
-    const id = setInterval(() => setTick((v) => v + 1), 60_000);
-    return () => clearInterval(id);
-  }, []);
-  if (tick === 0) return <span className={className} aria-hidden>···</span>;
-  return <span className={className}>{timeAgo(iso, locale)}</span>;
-}
-
-/** Refined placeholder gradients — warm editorial tones */
-function placeholderGradient(seed = ''): string {
-  const palettes = [
-    'from-[#E8E2D8] via-[#F5F0E8] to-[#C5A880]/40',
-    'from-slate-200 via-slate-100 to-indigo-100/60',
-    'from-emerald-100 via-teal-50 to-lime-100/70',
-    'from-violet-100 via-purple-50 to-fuchsia-100/50',
-    'from-amber-100 via-orange-50 to-rose-100/50',
-    'from-cyan-100 via-sky-50 to-blue-100/60',
-  ];
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  return palettes[h % palettes.length];
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted || !iso) {
+    return (
+      <span className={`inline-block min-w-[3.5rem] ${className ?? ''}`} aria-hidden>
+        ···
+      </span>
+    );
+  }
+  return <span className={`inline-block min-w-[3.5rem] ${className ?? ''}`}>{timeAgo(iso, locale)}</span>;
 }
 
 function ZeroClsImg({
@@ -68,22 +59,26 @@ function ZeroClsImg({
   alt,
   className,
   overlay = false,
+  priority = false,
 }: {
   src?: string;
   alt: string;
   className?: string;
   overlay?: boolean;
+  priority?: boolean;
 }) {
-  const grad = placeholderGradient(alt);
   return (
     <div
-      className={`relative overflow-hidden bg-gradient-to-br ${grad} dark:from-neutral-800 dark:via-neutral-800 dark:to-neutral-900 ${className ?? 'aspect-[16/9] w-full'}`}
+      className={`relative overflow-hidden bg-gradient-to-br from-[#EDE8DF] via-[#F7F4EE] to-[#E2DDD5] dark:from-[#111827] dark:via-[#172033] dark:to-[#0A0F1A] ${className ?? 'aspect-[16/9] w-full'}`}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={src || undefined}
         alt={alt}
-        loading="lazy"
+        width={1600}
+        height={900}
+        loading={priority ? 'eager' : 'lazy'}
+        decoding="async"
         className={`img-zoom relative z-10 h-full w-full object-cover ${src ? 'opacity-100' : 'opacity-0'}`}
         onError={(e) => {
           (e.currentTarget as HTMLImageElement).style.display = 'none';
@@ -92,7 +87,7 @@ function ZeroClsImg({
       {!src && (
         <span
           aria-hidden
-          className="absolute inset-0 z-0 grid select-none place-items-center font-serifbn text-5xl font-extrabold text-black/15 dark:text-white/10"
+          className="absolute inset-0 z-0 grid select-none place-items-center font-serifbn text-4xl font-extrabold text-[#111110]/20 dark:text-[#F8FAFC]/15"
         >
           {(alt || 'বাংলার ভয়েস').slice(0, 1)}
         </span>
@@ -102,57 +97,73 @@ function ZeroClsImg({
   );
 }
 
-/** Lead story — large editorial treatment with gradient overlay on image */
+/** Lead broadsheet story — 60% visual weight, WCAG AAA contrast & zero-pill editorial metadata */
 export function LeadCard({ article, href, locale }: { article: Article; href: string; locale: Locale }) {
   return (
-    <a
-      href={href}
-      className="card-premium group relative flex h-full flex-col"
-    >
+    <a href={href} className="card-premium group relative flex h-full flex-col">
       <ZeroClsImg
         src={article.image_url}
-        alt={article.title}
+        alt={article.image_alt_bn || article.title}
         className="aspect-[16/10] w-full sm:aspect-[16/9]"
         overlay
+        priority
       />
-      <div className="relative z-10 flex flex-1 flex-col p-5 sm:p-6">
-        <div className="mb-2.5 flex flex-wrap items-center gap-2">
-          <span className="badge-category">
+      <div className="relative z-10 flex flex-1 flex-col p-5 sm:p-7">
+        <div className="mb-2.5 flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-[0.12em]">
+          <span className="text-[#7F1D1D] dark:text-[#FCA5A5]">
             {translateCategory(locale, article.category || 'সর্বশেষ')}
           </span>
+          {article.is_live_developing && (
+            <>
+              <span aria-hidden="true" className="text-[#3F3F3D] dark:text-[#CBD5E1]">·</span>
+              <span className="text-[#7F1D1D] dark:text-[#FCA5A5]">
+                {locale === 'en' ? 'Developing' : 'চলমান আপডেট'}
+              </span>
+            </>
+          )}
           {article.origin === 'original' && (
-            <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-              {locale === 'bn' ? 'মূল' : 'Original'}
-            </span>
+            <>
+              <span aria-hidden="true" className="text-[#3F3F3D] dark:text-[#CBD5E1]">·</span>
+              <span className="text-[#065F46] dark:text-[#6EE7B7]">
+                {locale === 'bn' ? 'মূল প্রতিবেদন' : 'Original'}
+              </span>
+            </>
           )}
         </div>
-        <h3 className="font-serifbn text-[1.65rem] font-extrabold leading-[1.3] tracking-tight text-ink transition-colors group-hover:text-primary dark:text-paper md:text-[1.85rem]">
+
+        <h3 className="headline-fluid font-serifbn font-extrabold tracking-tight text-[#111110] transition-colors group-hover:text-[#7F1D1D] dark:text-[#F8FAFC] dark:group-hover:text-[#FDE047]">
           {article.title}
         </h3>
+
         {article.summary && (
-          <p className="mt-2.5 line-clamp-2 text-[0.95rem] leading-relaxed text-neutral-600 dark:text-neutral-300">
+          <p className="font-bodybn mt-3 line-clamp-3 text-[0.98rem] text-[#3F3F3D] dark:text-[#CBD5E1]">
             {article.summary}
           </p>
         )}
-        <div className="mt-auto flex flex-wrap items-center gap-2.5 pt-5 text-xs text-neutral-500 dark:text-neutral-400">
-          <span className="source-chip">
+
+        <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border/80 pt-4 text-xs text-[#3F3F3D] dark:border-white/15 dark:text-[#CBD5E1]">
+          <span className="font-semibold text-[#111110] dark:text-[#F8FAFC]">
             {article.source_name || article.author || t(locale, 'source_label')}
           </span>
           {article.read_time ? (
-            <span className="opacity-80">
-              {fmtNum(article.read_time, locale)} {t(locale, 'min_read')}
-            </span>
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">
+                {fmtNum(article.read_time, locale)} {t(locale, 'min_read')}
+              </span>
+            </>
           ) : null}
-          <span className="opacity-60">·</span>
-          <ClientTimeAgo iso={article.published_at} locale={locale} className="opacity-80" />
+          <span aria-hidden="true">·</span>
+          <ClientTimeAgo iso={article.published_at} locale={locale} />
         </div>
+
         {article.image_is_representational && (
-          <p className="pt-2 text-[10px] font-medium text-neutral-400">
+          <p className="pt-1.5 text-[11px] text-[#3F3F3D] dark:text-[#CBD5E1]">
             {t(locale, 'representative_image')}
           </p>
         )}
         {article.image_credit && (
-          <p className="pt-1 text-[10px] text-neutral-400">
+          <p className="pt-1 text-[11px] text-[#3F3F3D] dark:text-[#CBD5E1]">
             {t(locale, 'image_credit')}: {article.image_credit}
           </p>
         )}
@@ -161,39 +172,37 @@ export function LeadCard({ article, href, locale }: { article: Article; href: st
   );
 }
 
-/** Secondary / grid cards */
+/** Secondary editorial featurette card */
 export function ArticleCard({ article, href, locale }: { article: Article; href: string; locale: Locale }) {
   return (
-    <a
-      href={href}
-      className="card-premium group flex h-full flex-col"
-    >
+    <a href={href} className="card-premium group flex h-full flex-col">
       <ZeroClsImg
         src={article.image_url}
-        alt={article.title}
+        alt={article.image_alt_bn || article.title}
         className="aspect-[16/9] w-full"
       />
       <div className="flex flex-1 flex-col p-4">
-        <div className="mb-1.5 flex items-center gap-2">
-          <span className="badge-category">
-            {translateCategory(locale, article.category || 'সর্বশেষ')}
-          </span>
+        <div className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#7F1D1D] dark:text-[#FCA5A5]">
+          {translateCategory(locale, article.category || 'সর্বশেষ')}
         </div>
-        <h3 className="font-serifbn text-[1.05rem] font-bold leading-snug text-ink transition-colors group-hover:text-primary dark:text-paper sm:text-lg">
+        <h3 className="font-serifbn text-[1.05rem] font-bold leading-[1.25] text-[#111110] transition-colors group-hover:text-[#7F1D1D] dark:text-[#F8FAFC] dark:group-hover:text-[#FDE047] sm:text-lg">
           {article.title}
         </h3>
-        <div className="mt-auto flex flex-wrap items-center gap-2 pt-3 text-[11px] text-neutral-500 dark:text-neutral-400">
-          <span className="source-chip">
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3 text-[11px] text-[#3F3F3D] dark:text-[#CBD5E1]">
+          <span className="font-semibold text-[#111110] dark:text-[#F8FAFC]">
             {article.source_name || article.author || t(locale, 'source_label')}
           </span>
           {article.read_time ? (
-            <span>{fmtNum(article.read_time, locale)} {t(locale, 'min_short')}</span>
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">{fmtNum(article.read_time, locale)} {t(locale, 'min_short')}</span>
+            </>
           ) : null}
-          <span className="opacity-50">·</span>
+          <span aria-hidden="true">·</span>
           <ClientTimeAgo iso={article.published_at} locale={locale} />
         </div>
         {article.image_is_representational && (
-          <p className="pt-2 text-[10px] font-medium text-neutral-400">
+          <p className="pt-1.5 text-[11px] text-[#3F3F3D] dark:text-[#CBD5E1]">
             {t(locale, 'representative_image')}
           </p>
         )}
@@ -202,7 +211,7 @@ export function ArticleCard({ article, href, locale }: { article: Article; href:
   );
 }
 
-/** Compact ranked list item for side rail */
+/** Compact ranked / analysis list item for side column */
 export function TrendingItem({
   rank,
   article,
@@ -217,22 +226,22 @@ export function TrendingItem({
   return (
     <a
       href={href}
-      className="group flex items-start gap-3 rounded-xl px-2.5 py-2.5 transition-colors hover:bg-muted/80 dark:hover:bg-white/5"
+      className="group flex items-start gap-3 border-b border-border/70 px-3 py-3 last:border-b-0 transition-colors hover:bg-[#F3EFE6]/70 dark:border-white/15 dark:hover:bg-white/5"
     >
       {rank !== undefined && (
-        <span className="mt-0.5 font-serifbn text-xl font-extrabold leading-none tabular-nums text-neutral-300 dark:text-neutral-600">
+        <span className="mt-0.5 font-serifbn text-lg font-extrabold leading-none tabular-nums text-[#3F3F3D] dark:text-[#FDE047]">
           {String(rank).padStart(2, '0')}
         </span>
       )}
       <div className="min-w-0 flex-1">
-        <h4 className="line-clamp-2 text-[0.875rem] font-bold leading-snug text-ink transition-colors group-hover:text-primary dark:text-paper">
+        <h4 className="font-serifbn line-clamp-2 text-[0.92rem] font-bold leading-[1.3] text-[#111110] transition-colors group-hover:text-[#7F1D1D] dark:text-[#F8FAFC] dark:group-hover:text-[#FDE047]">
           {article.title}
         </h4>
-        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-          <span className="font-semibold text-ink/70 dark:text-paper/70">
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[#3F3F3D] dark:text-[#CBD5E1]">
+          <span className="font-semibold text-[#111110] dark:text-[#F8FAFC]">
             {article.source_name || article.author || t(locale, 'source_label')}
           </span>
-          <span className="opacity-40">·</span>
+          <span aria-hidden="true">·</span>
           <ClientTimeAgo iso={article.published_at} locale={locale} />
         </div>
       </div>
@@ -241,7 +250,7 @@ export function TrendingItem({
 }
 
 export function HeroBentoGrid({ articles, locale }: { articles: Article[]; locale: Locale }) {
-  const [tab, setTab] = useState<'latest' | 'trending'>('latest');
+  const [tab, setTab] = useState<'latest' | 'trending' | 'opinion'>('latest');
   const lead = articles[0];
   const secondary = articles.slice(1, 3);
   const sortedByTime = [...articles].sort((a, b) => {
@@ -249,16 +258,27 @@ export function HeroBentoGrid({ articles, locale }: { articles: Article[]; local
     const tb = b.published_at ? new Date(b.published_at).getTime() : 0;
     return tb - ta;
   });
+
+  const opinionItems = sortedByTime.filter(
+    (a) =>
+      a.editorial_tier === 'opinion' ||
+      a.editorial_tier === 'analysis' ||
+      /opinion|analysis|মতামত|বিশ্লেষণ/i.test(a.category || ''),
+  );
   const railItems =
-    tab === 'trending' ? sortedByTime.slice(3, 9) : sortedByTime.slice(1, 7);
+    tab === 'opinion'
+      ? (opinionItems.length > 0 ? opinionItems : sortedByTime.slice(3, 8)).slice(0, 6)
+      : tab === 'trending'
+        ? sortedByTime.slice(3, 9)
+        : sortedByTime.slice(1, 7);
 
   if (!lead) {
     return (
-      <div className="rounded-3xl border border-dashed border-border bg-muted/30 p-12 text-center dark:bg-white/5">
-        <p className="font-serifbn text-lg font-semibold text-neutral-500 dark:text-neutral-400">
+      <div className="rounded-xl border border-dashed border-border bg-muted/30 p-12 text-center dark:border-white/15 dark:bg-white/5">
+        <p className="font-serifbn text-lg font-semibold text-[#3F3F3D] dark:text-[#CBD5E1]">
           {t(locale, 'no_published_stories')}
         </p>
-        <p className="mt-2 text-sm text-neutral-400">
+        <p className="mt-2 text-sm text-[#3F3F3D] dark:text-[#CBD5E1]">
           {locale === 'bn' ? 'শীঘ্রই নতুন সংবাদ প্রকাশিত হবে' : 'New stories coming soon'}
         </p>
       </div>
@@ -266,8 +286,8 @@ export function HeroBentoGrid({ articles, locale }: { articles: Article[]; local
   }
 
   return (
-    <section className="grid grid-cols-1 gap-5 lg:grid-cols-3 lg:gap-6">
-      <div className="lg:col-span-2 animate-fade-up">
+    <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:gap-7">
+      <div className="lg:col-span-7 animate-fade-up">
         <LeadCard
           article={lead}
           locale={locale}
@@ -275,10 +295,14 @@ export function HeroBentoGrid({ articles, locale }: { articles: Article[]; local
         />
       </div>
 
-      <div className="flex flex-col gap-5">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-1">
+      <div className="flex flex-col gap-5 lg:col-span-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {secondary.map((a, idx) => (
-            <div key={a.id ?? a.slug ?? a.title} className="animate-fade-up" style={{ animationDelay: `${(idx + 1) * 80}ms` }}>
+            <div
+              key={a.id ?? a.slug ?? a.title}
+              className="animate-fade-up"
+              style={{ animationDelay: `${(idx + 1) * 70}ms` }}
+            >
               <ArticleCard
                 locale={locale}
                 article={a}
@@ -290,17 +314,18 @@ export function HeroBentoGrid({ articles, locale }: { articles: Article[]; local
 
         <div
           id="trending"
-          className="scroll-mt-24 overflow-hidden rounded-[1.25rem] border border-border bg-white shadow-card dark:border-white/10 dark:bg-neutral-900"
+          className="scroll-mt-24 overflow-hidden rounded-xl border border-border bg-white shadow-card dark:border-white/15 dark:bg-[#111827]"
         >
           <div
             role="tablist"
             aria-label={t(locale, 'side_column')}
-            className="flex gap-1 border-b border-border/70 bg-muted/50 p-1.5 dark:border-white/10 dark:bg-white/5"
+            className="flex gap-1 border-b border-border/80 bg-[#F3EFE6] p-1.5 dark:border-white/15 dark:bg-[#0A0F1A]"
           >
             {(
               [
                 ['latest', t(locale, 'latest_tab')],
                 ['trending', t(locale, 'trending_tab')],
+                ['opinion', locale === 'en' ? 'Opinion' : 'মতামত'],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -309,10 +334,10 @@ export function HeroBentoGrid({ articles, locale }: { articles: Article[]; local
                 role="tab"
                 aria-selected={tab === key}
                 onClick={() => setTab(key)}
-                className={`flex-1 rounded-full px-3 py-1.5 text-xs font-bold transition-all ${
+                className={`flex-1 rounded-md px-2.5 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
                   tab === key
-                    ? 'bg-white text-ink shadow-sm dark:bg-neutral-800 dark:text-paper'
-                    : 'text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200'
+                    ? 'bg-white text-[#111110] shadow-sm dark:bg-[#172033] dark:text-[#FDE047]'
+                    : 'text-[#3F3F3D] hover:text-[#111110] dark:text-[#CBD5E1] dark:hover:text-white'
                 }`}
               >
                 {label}
@@ -320,7 +345,7 @@ export function HeroBentoGrid({ articles, locale }: { articles: Article[]; local
             ))}
           </div>
 
-          <div className="flex flex-col gap-0.5 p-2">
+          <div className="flex flex-col">
             {railItems.map((a, i) => (
               <TrendingItem
                 locale={locale}
@@ -332,10 +357,10 @@ export function HeroBentoGrid({ articles, locale }: { articles: Article[]; local
             ))}
           </div>
 
-          <div className="border-t border-border/70 px-4 py-3 text-center dark:border-white/10">
+          <div className="border-t border-border/80 px-4 py-3 text-center dark:border-white/15">
             <Link
               href="/#latest"
-              className="text-sm font-bold text-primary transition-colors hover:text-crimson"
+              className="text-sm font-bold text-[#7F1D1D] transition-colors hover:text-[#5C1111] dark:text-[#FDE047] dark:hover:text-white"
             >
               {locale === 'bn' ? 'আরও সংবাদ দেখুন →' : 'More stories →'}
             </Link>
