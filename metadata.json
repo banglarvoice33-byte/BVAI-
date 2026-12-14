@@ -1,0 +1,6 @@
+{
+  "name": "BVAI Broadcast Autonomy Studio",
+  "description": "Automated Bengali broadcast news blueprint studio, conflict-free Python and FFmpeg v2.0 deployment ZIP packager, and GitHub exporter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

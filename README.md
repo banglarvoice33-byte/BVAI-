@@ -1,33 +1,20 @@
-# Enhanced video pipeline — policy v2
+<div align="center">
+<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
+</div>
 
-বর্তমান আপডেটের শুরু, ডেপ্লয় ক্রম ও সুনির্দিষ্ট সীমাবদ্ধতা: **[START_HERE_ENHANCED_BN.txt](START_HERE_ENHANCED_BN.txt)**। নিচের পুরোনো প্রতিবেদনগুলো ঐতিহাসিক; ভিডিও অনুমোদনের দ্বন্দ্বে নতুন নির্দেশনা ও 20261116 মাইগ্রেশন প্রাধান্য পাবে।
+# Run and deploy your AI Studio app
 
-# Newsroom — fresh account-neutral distribution
+This contains everything you need to run your app locally.
 
-নতুন ডেপলয়মেন্ট শুরু: **[FRESH_DEPLOY_BN.md](FRESH_DEPLOY_BN.md)**  
-পূর্ণ audit, সীমাবদ্ধতা, পরীক্ষার ফল: **[FULL_REPORT_BN.md](FULL_REPORT_BN.md)**
+View your app in AI Studio: https://ai.studio/apps/ab55bca5-49dd-4680-8772-bb44552bc889
 
-## Components
-- `frontend/`: Next.js SSR web, editorial/admin APIs, public feeds, e-paper, comments, video hub.
-- `worker/`: bounded/continuous newsroom pipeline, editorial quality gates, social/video jobs.
-- `supabase/`: schema, additive migrations, Edge Functions, Vault/RLS contracts.
-- `mobile_monorepo/`: Reader, Reporter, Admin, Studio and TV Flutter sources.
-- `deploy/`: portable Docker deployment and optional Cloudflare Pages gateway/guide.
-- `.github/workflows/`: CI, explicitly enabled automation, manual provisioning/build workflows.
+## Run Locally
 
-## Local checks
-```sh
-npm --prefix frontend ci
-npm --prefix worker ci
-npm --prefix frontend run typecheck
-npm --prefix frontend test
-npm --prefix frontend run build
-npm --prefix worker run typecheck
-npm --prefix worker test
-node --test scripts/portable-tools.test.mjs
-node scripts/check-portability.mjs
-```
+**Prerequisites:**  Node.js
 
-No old deployment account is configured. Fill new account settings before production.
-Do not apply this fresh-install migration history to an existing production database without a separate migration plan.
-Original proprietary LICENSE is preserved: free hosting and open-source dependencies do not relicense this application.
+
+1. Install dependencies:
+   `npm install`
+2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
+3. Run the app:
+   `npm run dev`

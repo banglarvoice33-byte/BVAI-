@@ -1,0 +1,11 @@
+{
+  "remoteName": "origin",
+  "projects": [
+    {
+      "id": "prj_FqbYonZhMwWgRjYFQCFMQKHIxdvh",
+      "name": "bvai",
+      "directory": "frontend",
+      "orgId": "team_ZgLlEnQeLG8COnIsDLbyMKcK"
+    }
+  ]
+}
