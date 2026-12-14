@@ -24,6 +24,7 @@ RUN chmod +x run-bvai.sh scripts/pipeline/render-loop.sh \
 
 EXPOSE 10000
 ENV NODE_ENV=production \
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
   MALLOC_ARENA_MAX=2 \
   PYTHONUNBUFFERED=1 \
   VIDEO_PUBLISH_MODE=distribute \
