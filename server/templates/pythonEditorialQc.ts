@@ -78,27 +78,27 @@ PROTECTED_SPAN_RE = re.compile(
 
 
 class JsonLdAuthor(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
     type: Literal["Organization", "Person"] = Field(alias="@type", default="Organization")
     name: str = Field(min_length=1)
 
 
 class JsonLdLogo(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
     type: Literal["ImageObject"] = Field(alias="@type", default="ImageObject")
     url: str = Field(min_length=1)
 
 
 class JsonLdPublisher(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
     type: Literal["NewsMediaOrganization"] = Field(alias="@type", default="NewsMediaOrganization")
-    name: str = Field(min_length=1)
+    name: str = Field(default="বাংলার ভয়েস", min_length=1)
     alternateName: str = "Banglar Voice"
     logo: JsonLdLogo
 
 
 class JsonLdWebPage(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
     type: Literal["WebPage"] = Field(alias="@type", default="WebPage")
     id: str = Field(alias="@id", min_length=1)
 
@@ -361,7 +361,7 @@ def evaluate_editorial_quality(
         datePublished=published_iso,
         articleSection=str(article.get("category") or "News"),
         author=JsonLdAuthor(name=str(article.get("source_name") or "বাংলার ভয়েস ডেস্ক")),
-        publisher=JsonLdPublisher(logo=JsonLdLogo(url=f"{base}/banglar-voice-logo.png")),
+        publisher=JsonLdPublisher(name="বাংলার ভয়েস", logo=JsonLdLogo(url=f"{base}/banglar-voice-logo.png")),
         mainEntityOfPage=JsonLdWebPage(**{"@id": f"{base}/article/{slug}"}),
     )
 
@@ -427,7 +427,7 @@ def build_timeout_fallback_qc_report(
         datePublished=published_iso,
         articleSection=str(article.get("category") or "News"),
         author=JsonLdAuthor(name=str(article.get("source_name") or "বাংলার ভয়েস ডেস্ক")),
-        publisher=JsonLdPublisher(logo=JsonLdLogo(url=f"{base}/banglar-voice-logo.png")),
+        publisher=JsonLdPublisher(name="বাংলার ভয়েস", logo=JsonLdLogo(url=f"{base}/banglar-voice-logo.png")),
         mainEntityOfPage=JsonLdWebPage(**{"@id": f"{base}/article/{slug}"}),
     )
     return EditorialQcReport(

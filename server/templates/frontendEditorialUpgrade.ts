@@ -1,6 +1,7 @@
 /**
  * Phase 1 — World-Class Editorial UI/UX & Edge Performance (Zero-CLS · WCAG AAA · Resilient Realtime)
  * Targets inside arch-review-20261214/frontend/:
+ *   - lib/json-ld.ts (isomorphic server + client safe)
  *   - lib/swr-cache.ts
  *   - styles/globals.css
  *   - components/breaking-marquee.tsx
@@ -9,159 +10,14 @@
  *   - components/video-hub.tsx
  */
 
-export function buildSwrCacheTs(): string {
-  return `'use client';
-
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { z } from 'zod';
+export function buildJsonLdTs(): string {
+  return `import { z } from 'zod';
 
 export const EDGE_SWR_HEADERS: Record<string, string> = {
   'Cache-Control': 'public, max-age=15, s-maxage=30, stale-while-revalidate=300, stale-if-error=86400',
   'CDN-Cache-Control': 'max-age=30, stale-while-revalidate=300, stale-if-error=86400',
   Vary: 'Accept-Encoding, Accept-Language',
 };
-
-type CacheEntry<T> = {
-  data: T;
-  ts: number;
-};
-
-const memoryStore = new Map<string, CacheEntry<unknown>>();
-const inFlightRequests = new Map<string, Promise<unknown>>();
-
-export function clearSwrDedupeCache() {
-  memoryStore.clear();
-  inFlightRequests.clear();
-}
-
-export function useSwrFeed<T>(
-  cacheKey: string,
-  fetcher: (signal: AbortSignal) => Promise<T>,
-  initialData: T,
-  refreshIntervalMs = 60_000,
-) {
-  const [data, setData] = useState<T>(() => {
-    const cached = memoryStore.get(cacheKey) as CacheEntry<T> | undefined;
-    return cached ? cached.data : initialData;
-  });
-  const [isValidating, setIsValidating] = useState(false);
-  const [staleError, setStaleError] = useState<string | null>(null);
-  const fetcherRef = useRef(fetcher);
-  fetcherRef.current = fetcher;
-
-  const runDeduplicatedFetch = useCallback(
-    async (signal?: AbortSignal): Promise<T> => {
-      const existing = inFlightRequests.get(cacheKey) as Promise<T> | undefined;
-      if (existing) {
-        return existing;
-      }
-
-      const controller = new AbortController();
-      const abortFromParent = () => controller.abort();
-      if (signal) {
-        if (signal.aborted) {
-          controller.abort();
-        } else {
-          signal.addEventListener('abort', abortFromParent, { once: true });
-        }
-      }
-
-      const promise = (async () => {
-        try {
-          const fresh = await fetcherRef.current(controller.signal);
-          const ts = Date.now();
-          memoryStore.set(cacheKey, { data: fresh, ts });
-          try {
-            if (typeof window !== 'undefined') {
-              window.sessionStorage.setItem(
-                \`bvai_swr_\${cacheKey}\`,
-                JSON.stringify({ data: fresh, ts }),
-              );
-            }
-          } catch {
-            // Ignore sessionStorage quota restrictions
-          }
-          return fresh;
-        } finally {
-          inFlightRequests.delete(cacheKey);
-          if (signal) {
-            signal.removeEventListener('abort', abortFromParent);
-          }
-        }
-      })();
-
-      inFlightRequests.set(cacheKey, promise);
-      return promise;
-    },
-    [cacheKey],
-  );
-
-  const revalidate = useCallback(async () => {
-    const controller = new AbortController();
-    setIsValidating(true);
-    try {
-      const fresh = await runDeduplicatedFetch(controller.signal);
-      if (!controller.signal.aborted) {
-        setData(fresh);
-        setStaleError(null);
-      }
-    } catch (err) {
-      // Preserve last-known good data under stale-if-error semantics
-      if (!controller.signal.aborted) {
-        setStaleError(err instanceof Error ? err.message : 'Network validation failed');
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        setIsValidating(false);
-      }
-    }
-    return () => controller.abort();
-  }, [runDeduplicatedFetch]);
-
-  useEffect(() => {
-    try {
-      const raw = window.sessionStorage.getItem(\`bvai_swr_\${cacheKey}\`);
-      if (raw) {
-        const parsed = JSON.parse(raw) as CacheEntry<T>;
-        if (parsed && parsed.data !== undefined && Date.now() - parsed.ts < 86_400_000) {
-          setData(parsed.data);
-        }
-      }
-    } catch {
-      // Ignore storage errors
-    }
-
-    const controller = new AbortController();
-    let mounted = true;
-    void (async () => {
-      try {
-        const fresh = await runDeduplicatedFetch(controller.signal);
-        if (mounted && !controller.signal.aborted) {
-          setData(fresh);
-          setStaleError(null);
-        }
-      } catch (err) {
-        if (mounted && !controller.signal.aborted) {
-          setStaleError(err instanceof Error ? err.message : 'Serving cached stale data');
-        }
-      }
-    })();
-
-    const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void revalidate();
-      }
-    }, refreshIntervalMs);
-
-    return () => {
-      mounted = false;
-      controller.abort();
-      window.clearInterval(id);
-    };
-  }, [cacheKey, refreshIntervalMs, revalidate, runDeduplicatedFetch]);
-
-  return { data, isValidating, staleError, revalidate };
-}
 
 export const NewsArticleJsonLdSchema = z.object({
   '@context': z.literal('https://schema.org'),
@@ -326,6 +182,166 @@ export function buildBroadcastEventJsonLd(input: {
         : undefined,
   };
   return BroadcastEventJsonLdSchema.parse(candidate);
+}
+`;
+}
+
+export function buildSwrCacheTs(): string {
+  return `'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+export {
+  EDGE_SWR_HEADERS,
+  NewsArticleJsonLdSchema,
+  BroadcastEventJsonLdSchema,
+  validateNewsArticleJsonLd,
+  validateBroadcastEventJsonLd,
+  buildNewsArticleJsonLd,
+  buildBroadcastEventJsonLd,
+  type NewsArticleJsonLd,
+  type BroadcastEventJsonLd,
+} from './json-ld';
+
+type CacheEntry<T> = {
+  data: T;
+  ts: number;
+};
+
+const memoryStore = new Map<string, CacheEntry<unknown>>();
+const inFlightRequests = new Map<string, Promise<unknown>>();
+
+export function clearSwrDedupeCache() {
+  memoryStore.clear();
+  inFlightRequests.clear();
+}
+
+export function useSwrFeed<T>(
+  cacheKey: string,
+  fetcher: (signal: AbortSignal) => Promise<T>,
+  initialData: T,
+  refreshIntervalMs = 60_000,
+) {
+  const [data, setData] = useState<T>(() => {
+    const cached = memoryStore.get(cacheKey) as CacheEntry<T> | undefined;
+    return cached ? cached.data : initialData;
+  });
+  const [isValidating, setIsValidating] = useState(false);
+  const [staleError, setStaleError] = useState<string | null>(null);
+  const fetcherRef = useRef(fetcher);
+  fetcherRef.current = fetcher;
+
+  const runDeduplicatedFetch = useCallback(
+    async (signal?: AbortSignal): Promise<T> => {
+      const existing = inFlightRequests.get(cacheKey) as Promise<T> | undefined;
+      if (existing) {
+        return existing;
+      }
+
+      const controller = new AbortController();
+      const abortFromParent = () => controller.abort();
+      if (signal) {
+        if (signal.aborted) {
+          controller.abort();
+        } else {
+          signal.addEventListener('abort', abortFromParent, { once: true });
+        }
+      }
+
+      const promise = (async () => {
+        try {
+          const fresh = await fetcherRef.current(controller.signal);
+          const ts = Date.now();
+          memoryStore.set(cacheKey, { data: fresh, ts });
+          try {
+            if (typeof window !== 'undefined') {
+              window.sessionStorage.setItem(
+                \`bvai_swr_\${cacheKey}\`,
+                JSON.stringify({ data: fresh, ts }),
+              );
+            }
+          } catch {
+            // Ignore sessionStorage quota restrictions
+          }
+          return fresh;
+        } finally {
+          inFlightRequests.delete(cacheKey);
+          if (signal) {
+            signal.removeEventListener('abort', abortFromParent);
+          }
+        }
+      })();
+
+      inFlightRequests.set(cacheKey, promise);
+      return promise;
+    },
+    [cacheKey],
+  );
+
+  const revalidate = useCallback(async () => {
+    const controller = new AbortController();
+    setIsValidating(true);
+    try {
+      const fresh = await runDeduplicatedFetch(controller.signal);
+      if (!controller.signal.aborted) {
+        setData(fresh);
+        setStaleError(null);
+      }
+    } catch (err) {
+      // Preserve last-known good data under stale-if-error semantics
+      if (!controller.signal.aborted) {
+        setStaleError(err instanceof Error ? err.message : 'Network validation failed');
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsValidating(false);
+      }
+    }
+    return () => controller.abort();
+  }, [runDeduplicatedFetch]);
+
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(\`bvai_swr_\${cacheKey}\`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as CacheEntry<T>;
+        if (parsed && parsed.data !== undefined && Date.now() - parsed.ts < 86_400_000) {
+          setData(parsed.data);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    const controller = new AbortController();
+    let mounted = true;
+    void (async () => {
+      try {
+        const fresh = await runDeduplicatedFetch(controller.signal);
+        if (mounted && !controller.signal.aborted) {
+          setData(fresh);
+          setStaleError(null);
+        }
+      } catch (err) {
+        if (mounted && !controller.signal.aborted) {
+          setStaleError(err instanceof Error ? err.message : 'Serving cached stale data');
+        }
+      }
+    })();
+
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void revalidate();
+      }
+    }, refreshIntervalMs);
+
+    return () => {
+      mounted = false;
+      controller.abort();
+      window.clearInterval(id);
+    };
+  }, [cacheKey, refreshIntervalMs, revalidate, runDeduplicatedFetch]);
+
+  return { data, isValidating, staleError, revalidate };
 }
 `;
 }
@@ -560,7 +576,7 @@ body {
 export function buildBreakingMarqueeTsx(): string {
   return `'use client';
 
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import { resolveBreakingTicker, FALLBACK_TICKER_TEXT } from '@/lib/breaking-ticker';
 import { t, type Locale } from '@/lib/i18n';
@@ -736,7 +752,7 @@ export function buildHeroBentoTsx(): string {
   return `'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { t, translateCategory, type Locale } from '@/lib/i18n';
 
 export type Article = {
@@ -1110,7 +1126,7 @@ export function HeroBentoGrid({ articles, locale }: { articles: Article[]; local
 export function buildLiveBlogTsx(): string {
   return `'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createBrowserClient } from '@supabase/ssr';
 import { t, type Locale } from '@/lib/i18n';
 

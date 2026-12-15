@@ -1,0 +1,13 @@
+
+
+## Runbook Step 3–4 — Read-only YouTube and website verification
+
+The repository contains a real OAuth implementation. `frontend/app/api/youtube/oauth-start/route.ts` requests `https://www.googleapis.com/auth/youtube.upload` and `https://www.googleapis.com/auth/youtube`, uses an HTTP-only state cookie, and resolves OAuth client credentials from the production Supabase vault. The worker upload path refreshes an OAuth access token, checks `channels.list?mine=true` against the expected channel, performs a resumable `videos` upload, and persists the returned YouTube ID and embed URL only after the provider response. These code paths are present, but code presence is not runtime publication evidence.
+
+A non-mutating live probe of `GET https://bvai-70v0.onrender.com/api/youtube/oauth-start` at `2026-11-29T19:08:37Z` returned HTTP `500` with the redacted body `{"error":"Server configuration error"}`. No OAuth redirect or upload was started. A non-mutating probe of `GET https://bvai-70v0.onrender.com/api/social/connection-health` at `2026-11-29T19:08:53Z` returned HTTP `500`; the endpoint could not reach its normal read-only health response because the deployed server configuration was unavailable.
+
+The local real integration test was executed without creating an upload. Both cases were skipped because the sandbox has no `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `YOUTUBE_REFRESH_TOKEN`, or `YOUTUBE_CHANNEL_ID`. Saved-secret search is unavailable in this sandbox, and no local video asset was found under the repository. Therefore there is no real eligible video asset and no usable OAuth credential set with which to issue `videos.insert`; no dummy upload was attempted and no videoId was fabricated.
+
+Public website probes at `2026-11-29T19:07:39Z` returned HTTP `200` for `https://bvai-70v0.onrender.com/` (`84,037` bytes), but HTTP `404` for `/videos` and `/bn/videos`. No YouTube embed or watch URL was found in the returned homepage HTML. Because no real videoId exists and no corresponding live video page was found, website video visibility is unproven.
+
+Accordingly, YouTube publication, YouTube status read-back, publishAt, and website visibility are not proven. The release must not be described as fully production-ready under the runbook’s definition. The concrete next operator action is to configure the production Supabase vault mappings for the OAuth client ID, OAuth client secret, refresh token, and expected channel ID, provide or generate an eligible real video through the existing production pipeline, then run the OAuth refresh/channel identity check and a real upload with API read-back. Any resulting private status must be manually changed in YouTube Studio before claiming public visibility.

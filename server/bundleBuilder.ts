@@ -27,6 +27,7 @@ import {
   buildBreakingMarqueeTsx,
   buildEditorialGlobalsCss,
   buildHeroBentoTsx,
+  buildJsonLdTs,
   buildLiveBlogTsx,
   buildSwrCacheTs,
   buildVideoHubTsx,
@@ -35,6 +36,11 @@ import {
   buildFrontendHardeningTestsTsx,
   buildPythonEditorialQcTestsPy,
 } from './templates/editorialTestsUpgrade.ts';
+import {
+  buildBootstrapEditorialAdminSql,
+  buildEditorialDeployWorkflowYml,
+  buildFrontendEnvExample,
+} from './templates/devopsDeployUpgrade.ts';
 
 export const DEFAULT_BUNDLE_CONFIG: BundleConfig = {
   queueMode: 'both',
@@ -381,6 +387,7 @@ export function generateBundleFiles(cfg: BundleConfig): BundleFileEntry[] {
         'psycopg[binary]>=3.1.18,<4.0.0',
         'google-auth>=2.29.0',
         'google-api-python-client>=2.130.0',
+        'pytest>=8.2.0,<9.0.0',
       ].join('\n') + '\n',
     },
     { path: '.env.example', category: 'config', content: buildEnvExample(cfg) },
@@ -451,6 +458,11 @@ export function generatePlatformUpgradeFiles(cfg: BundleConfig): BundleFileEntry
       content: buildRevalidateRouteTs(),
     },
     {
+      path: 'arch-review-20261214/frontend/lib/json-ld.ts',
+      category: 'frontend',
+      content: buildJsonLdTs(),
+    },
+    {
       path: 'arch-review-20261214/frontend/lib/swr-cache.ts',
       category: 'frontend',
       content: buildSwrCacheTs(),
@@ -485,6 +497,21 @@ export function generatePlatformUpgradeFiles(cfg: BundleConfig): BundleFileEntry
       category: 'frontend',
       content: buildFrontendHardeningTestsTsx(),
     },
+    {
+      path: 'arch-review-20261214/frontend/.env.example',
+      category: 'config',
+      content: buildFrontendEnvExample(),
+    },
+    {
+      path: 'arch-review-20261214/supabase/seed/bootstrap_editorial_admin.sql',
+      category: 'sql',
+      content: buildBootstrapEditorialAdminSql(),
+    },
+    {
+      path: '.github/workflows/editorial-platform-deploy.yml',
+      category: 'deploy',
+      content: buildEditorialDeployWorkflowYml(),
+    },
   ];
 
   const mappedUpgrades: BundleFileEntry[] = monorepoUpgrades.map((u) => ({
@@ -501,7 +528,7 @@ export function generatePlatformUpgradeFiles(cfg: BundleConfig): BundleFileEntry
 export function verifyZeroStubs(files: BundleFileEntry[]): boolean {
   const markerRe = /\b(TODO|FIXME|NotImplementedError)\b/;
   return files
-    .filter((f) => f.category === 'python')
+    .filter((f) => f.category === 'python' || f.category === 'frontend' || f.category === 'sql')
     .every((f) => !markerRe.test(f.content));
 }
 
