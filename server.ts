@@ -640,6 +640,7 @@ app.post('/api/github/inspect', async (req, res) => {
       .map((f) => (subdir ? `${subdir}/${f.path}` : f.path))
       .filter((p) => existingSet.has(p));
 
+    const allowedAdditiveWorkflow = '.github/workflows/editorial-platform-deploy.yml';
     const protectedMonorepoInfra = [
       'mobile_monorepo/',
       '.github/workflows/',
@@ -650,6 +651,9 @@ app.post('/api/github/inspect', async (req, res) => {
     const protectedRootFiles = ['package.json', 'README.md', '.env.example'];
     const touchesProtected = files.some((f) => {
       const target = subdir ? `${subdir}/${f.path}` : f.path;
+      if (scope === 'platform' && target === allowedAdditiveWorkflow) {
+        return false;
+      }
       const inInfra = protectedMonorepoInfra.some(
         (pref) =>
           target === pref ||
@@ -797,10 +801,14 @@ app.post('/api/github/push', async (req, res) => {
     const baseCommit = (await commitResp.json()) as { tree: { sha: string } };
 
     // Safety guard for existing repositories: block root overwrite in pipeline mode or any forbidden APK/Docker path
+    const allowedAdditiveWorkflow = '.github/workflows/editorial-platform-deploy.yml';
     const forbiddenPushPrefixes = ['mobile_monorepo/', '.github/workflows/', 'Dockerfile', 'worker/', 'android/'];
     if (
       files.some((f) => {
         const repoPath = subdir ? `${subdir}/${f.path}` : f.path;
+        if (scope === 'platform' && repoPath === allowedAdditiveWorkflow) {
+          return false;
+        }
         return forbiddenPushPrefixes.some(
           (pref) => repoPath === pref || repoPath.startsWith(pref) || repoPath.includes(`/${pref}`),
         );
