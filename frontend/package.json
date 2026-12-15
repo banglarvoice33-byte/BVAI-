@@ -13,7 +13,9 @@
     "validate:env": "node ../scripts/validate-env.mjs",
     "build:cf": "opennextjs-cloudflare build",
     "deploy:cf": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
-    "pages:build": "opennextjs-cloudflare build"
+    "pages:build": "opennextjs-cloudflare build",
+    "build:worker": "npx @opennextjs/cloudflare build",
+    "deploy": "npx @opennextjs/cloudflare build && npx wrangler deploy --autoconfig=false"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
@@ -72,5 +74,14 @@
     "@sentry/cli@2.58.6": true,
     "@parcel/watcher@2.6.0": true,
     "unrs-resolver@1.12.2": true
-  }
+  },
+  "os": [
+    "linux",
+    "darwin",
+    "win32"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ]
 }
