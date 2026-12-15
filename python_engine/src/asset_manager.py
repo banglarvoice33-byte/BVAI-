@@ -1,6 +1,6 @@
+from __future__ import annotations
 import re
 # src/asset_manager.py
-from __future__ import annotations
 
 import base64
 import json
