@@ -2,13 +2,22 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "bvai",
   "main": ".open-next/worker.js",
-  "compatibility_date": "2026-12-13",
+  "compatibility_date": "2026-12-15",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": {
-    "enabled": true
-  },
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
+  },
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "bvai"
+    }
+  ],
+  "vars": {
+    "NEXT_PUBLIC_SITE_URL": "https://banglarvoice24news.com",
+    "NEXT_PUBLIC_SUPABASE_URL": "https://rtejxeamxeycnpcwnseo.supabase.co",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_7b0V4tvpbFVu8kRRMZYjTw_X0SAu6px",
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_7b0V4tvpbFVu8kRRMZYjTw_X0SAu6px"
   }
 }
