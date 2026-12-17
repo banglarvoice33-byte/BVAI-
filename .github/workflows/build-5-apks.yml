@@ -42,7 +42,7 @@ jobs:
           fi
           KEYSTORE_VALID=0
           if [ -s "$KEYSTORE_PATH" ] && [ -n "${{ secrets.ANDROID_KEYSTORE_PASS }}" ]; then
-            if keytool -list -keystore "$KEYSTORE_PATH" -storepass "${{ secrets.ANDROID_KEYSTORE_PASS }}" >/dev/null 2>&1; then
+          if [ -s "$KEYSTORE_PATH" ] && [ -n "${{ secrets.ANDROID_KEYSTORE_PASS }}" ] && (keytool -list -keystore "$KEYSTORE_PATH" -storepass "${{ secrets.ANDROID_KEYSTORE_PASS }}" >/dev/null 2>&1); then
               KEYSTORE_VALID=1
             fi
           fi
