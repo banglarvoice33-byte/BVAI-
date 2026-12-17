@@ -40,7 +40,7 @@ import type {
 } from './server/types.ts';
 import { inspectReporterMediaBuffer } from './server/visualForensics.ts';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const AUTOPILOT_TOPICS = [
   'Bangladesh economy trade infrastructure port latest news',
   'Dhaka metro rail energy solar power Bangladesh latest update',
