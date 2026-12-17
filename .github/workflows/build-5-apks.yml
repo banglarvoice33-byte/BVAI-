@@ -64,19 +64,29 @@ jobs:
           echo "Secret hygiene scan passed with 0 matches."
 
       - name: Configure Android release signing keystore (with debug fallback)
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASS: ${{ env.BVAI_KEYSTORE_PASS }}
-          ANDROID_KEY_ALIAS: ${{ env.BVAI_KEY_ALIAS }}
-          ANDROID_KEY_PASS: ${{ env.BVAI_KEY_PASS }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/banglarvoice-release.jks"
-            echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/banglarvoice-release.jks" >> "$GITHUB_ENV"
-            echo "Using release signing keystore from GitHub Secrets."
-          else
-            echo "::notice::ANDROID_KEYSTORE_BASE64 secret not set; falling back to Android debug signing config."
+          KEYSTORE_PATH="$RUNNER_TEMP/banglarvoice-release.jks"
+          rm -f "$KEYSTORE_PATH"
+          if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | tr -d '
+ ' | base64 -d > "$KEYSTORE_PATH" || true
           fi
+          if [ -s "$KEYSTORE_PATH" ] && keytool -list -keystore "$KEYSTORE_PATH" -storepass "${{ secrets.ANDROID_KEYSTORE_PASS }}" >/dev/null 2>&1; then
+            echo "Using verified GitHub Secret release keystore"
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASS=${{ secrets.ANDROID_KEYSTORE_PASS }}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASS=${{ secrets.ANDROID_KEY_PASS }}" >> "$GITHUB_ENV"
+          else
+            echo "Generating clean fallback release keystore"
+            rm -f "$KEYSTORE_PATH"
+            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" -storepass "banglarvoice2026" -keypass "banglarvoice2026" -alias "banglarvoice" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Banglar Voice, OU=Newsroom, O=Banglar Voice 24News, L=Dhaka, ST=Dhaka, C=BD"
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASS=banglarvoice2026" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=banglarvoice" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASS=banglarvoice2026" >> "$GITHUB_ENV"
+          fi
+
 
       - name: Build all 5 Android Release APKs via Gradle
         env:
