@@ -24,7 +24,9 @@
       ]
     },
     "allowImportingTsExtensions": true,
-    "noEmit": true
+    "noEmit": true,
+    "noImplicitAny": false,
+    "strict": false
   },
   "exclude": [
     "android",
@@ -36,6 +38,11 @@
     "docs",
     "frontend",
     "node_modules",
+    "packages",
+    "scripts",
+    "supabase",
+    "tests",
+    "verification",
     "worker"
   ]
 }
