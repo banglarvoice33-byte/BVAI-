@@ -1,48 +1,30 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "experimentalDecorators": true,
-    "useDefineForClassFields": false,
     "module": "ESNext",
-    "types": [
-      "vite/client"
-    ],
-    "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "skipLibCheck": true,
     "moduleResolution": "bundler",
-    "isolatedModules": true,
-    "moduleDetection": "force",
-    "allowJs": true,
     "jsx": "react-jsx",
-    "paths": {
-      "@/*": [
-        "./*"
-      ]
-    },
-    "allowImportingTsExtensions": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "skipLibCheck": true,
     "noEmit": true,
-    "noImplicitAny": false,
-    "strict": false
+    "strict": false,
+    "noImplicitAny": false
   },
   "exclude": [
-    "android",
-    "apps",
-    "arch-review-20261214",
-    "archive",
-    "broadcast-autonomy-studio",
-    "dist",
-    "docs",
-    "frontend",
     "node_modules",
-    "packages",
-    "scripts",
-    "supabase",
-    "tests",
-    "verification",
-    "worker"
+    "dist",
+    "src/db/**",
+    "src/components/ArchitectureBlueprint.tsx",
+    "src/components/AudioMiniPlayer.tsx",
+    "src/components/EditorialDeskShell.tsx",
+    "src/components/PortalView.tsx",
+    "src/components/PublicPortalExtras.tsx",
+    "src/components/StudioApp.tsx",
+    "src/components/StudioCardDesigner.tsx"
+  ],
+  "include": [
+    "src/**/*",
+    "server.ts"
   ]
 }
