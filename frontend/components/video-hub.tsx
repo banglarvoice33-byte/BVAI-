@@ -485,7 +485,7 @@ export function VideoHub({ videos, locale = 'bn' }: { videos: VideoItem[]; local
                   className="group w-36 shrink-0 snap-start overflow-hidden rounded-lg border border-white/15 bg-white/[0.04] text-left transition-colors hover:border-[#FDE047]"
                 >
                   <Thumb
-                    src={shortItem.thumbnail_url}
+                    src={(shortItem.thumbnail_url || "").trim().replace(/^http:\/\//i, "https://") || youtubeHqThumbnail(shortItem.youtube_id)}
                     fallbackSrc={youtubeHqThumbnail(shortItem.youtube_id)}
                     alt={videoTitle(shortItem) || ''}
                     vertical

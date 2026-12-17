@@ -798,11 +798,13 @@ async function wikimediaImage(
       const params = new URLSearchParams({ action: 'query', generator: 'search', gsrsearch: tokens.slice(0, 6).join(' '), gsrnamespace: '6', gsrlimit: '8', prop: 'imageinfo', iiprop: 'url|extmetadata', iiurlwidth: '1600', format: 'json', origin: '*' })
       const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`, { headers: { accept: 'application/json', 'user-agent': FEED_UA }, signal: timeout.signal, cache: 'no-store' })
       if (!response.ok) return { url: '', credit: '', sourceUrl: '', license: '', relevanceScore: 0 }
-      const data = await response.json() as { query?: { pages?: Record<string, { imageinfo?: Array<{ thumburl?: string; descriptionurl?: string; extmetadata?: Record<string, { value?: string }> }> }> } }
+      const data = await response.json() as { query?: { pages?: Record<string, { imageinfo?: Array<{ mime?: string; thumburl?: string; descriptionurl?: string; extmetadata?: Record<string, { value?: string }> }> }> } }
       for (const page of Object.values(data.query?.pages || {})) {
         const info = page.imageinfo?.[0]
         const license = info?.extmetadata?.LicenseShortName?.value?.replace(/<[^>]+>/g, '').trim() || ''
-        if (!info?.thumburl || !/(cc|public domain|pd|gfdl)/i.test(license)) continue
+        const mime = (info?.mime || "").toLowerCase();
+      const pageTitle = (page as { title?: string }).title || "";
+      if (!info?.thumburl || !/^image\/(jpeg|png|webp)$/.test(mime) || /\.(pdf|djvu|tiff?|svg)(\.jpg)?$/i.test(pageTitle + info.thumburl) || !/(cc|public domain|pd|gfdl)/i.test(license)) continue
         const artist = info.extmetadata?.Artist?.value?.replace(/<[^>]+>/g, '').trim() || 'Wikimedia Commons contributor'
         return { url: info.thumburl, credit: `Wikimedia Commons — ${artist.slice(0, 180)}`, sourceUrl: info.descriptionurl || 'https://commons.wikimedia.org/', license, relevanceScore: 2 }
       }

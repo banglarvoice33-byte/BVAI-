@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-
-const CHROME_PATH = '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
-const BASE_URL = process.env.AUDIT_URL || 'http://127.0.0.1:3000';
+import {
+  acquireEditorialAuditTarget,
+  CHROME_PATH,
+  DEFAULT_BASE_URL,
+  openUnlockedEditorialDesk,
+} from './audit-helper.mjs';
 
 const VIEWPORTS = [
   { name: 'desktop-1440', width: 1440, height: 900 },
@@ -18,7 +21,12 @@ const APPS = [
 ];
 
 async function verifyCoreThemeTokens(page, mode) {
-  const tokens = await page.evaluate(() => {
+  const expandHex = (v) =>
+    /^#[0-9a-f]{3}$/.test(v)
+      ? `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}`
+      : v;
+
+  const rawTokens = await page.evaluate(() => {
     const csRoot = getComputedStyle(document.documentElement);
     const csBody = getComputedStyle(document.body);
     return {
@@ -34,6 +42,18 @@ async function verifyCoreThemeTokens(page, mode) {
       bodyColor: csBody.color,
     };
   });
+
+  const tokens = {
+    ...rawTokens,
+    canvasVar: expandHex(rawTokens.canvasVar),
+    wellVar: expandHex(rawTokens.wellVar),
+    surfaceVar: expandHex(rawTokens.surfaceVar),
+    inkPrimaryVar: expandHex(rawTokens.inkPrimaryVar),
+    inkSecondaryVar: expandHex(rawTokens.inkSecondaryVar),
+    borderVar: expandHex(rawTokens.borderVar),
+    signalRedVar: expandHex(rawTokens.signalRedVar),
+    editorialBlueVar: expandHex(rawTokens.editorialBlueVar),
+  };
 
   if (mode === 'light') {
     assert.equal(tokens.canvasVar, '#ffffff');
@@ -57,7 +77,103 @@ async function verifyCoreThemeTokens(page, mode) {
   return tokens;
 }
 
+async function auditSurfaceMetrics(page, mode, vpName, label, surface) {
+  await page.waitForSelector(`[data-surface="${surface}"]`);
+  const metrics = await page.evaluate((surf) => {
+    const overflow = document.documentElement.scrollWidth > window.innerWidth;
+    const imgs = [...document.querySelectorAll('img')];
+    const brokenImages = imgs.filter((i) => !i.complete || i.naturalWidth === 0).length;
+    const photoAspects = imgs.map((img) => {
+      const r = img.getBoundingClientRect();
+      return r.height > 0 ? Number((r.width / r.height).toFixed(2)) : 0;
+    });
+    const shadows = [...document.querySelectorAll('section, article, aside, button, header, footer')]
+      .filter((el) => {
+        const bs = getComputedStyle(el).boxShadow;
+        return bs && bs !== 'none';
+      }).length;
+
+    const figcaptions = [...document.querySelectorAll('figcaption')].map((fc) =>
+      getComputedStyle(fc).marginTop,
+    );
+    const credits = [...document.querySelectorAll('.nyt-credit-line')].map((c) => ({
+      fontSize: getComputedStyle(c).fontSize,
+      color: getComputedStyle(c).color,
+    }));
+    const proseBlocks = [...document.querySelectorAll('.editorial-prose')].map((p) => ({
+      maxWidth: getComputedStyle(p).maxWidth,
+    }));
+
+    const surfaceEl = document.querySelector(`[data-surface="${surf}"]`);
+    const surfaceCs = surfaceEl ? getComputedStyle(surfaceEl) : null;
+
+    let minReporterTargetHeight = 999;
+    if (surf === 'reporter' && surfaceEl) {
+      const controls = [
+        ...surfaceEl.querySelectorAll('button, input:not([type="checkbox"]):not([type="file"]), select'),
+      ];
+      for (const c of controls) {
+        const h = c.getBoundingClientRect().height;
+        if (h > 0 && h < minReporterTargetHeight) minReporterTargetHeight = h;
+      }
+    }
+
+    return {
+      overflow,
+      imgCount: imgs.length,
+      brokenImages,
+      photoAspects,
+      shadows,
+      figcaptions,
+      credits,
+      proseBlocks,
+      surfaceBg: surfaceCs?.backgroundColor ?? null,
+      surfaceInk: surfaceCs?.color ?? null,
+      minReporterTargetHeight,
+    };
+  }, surface);
+
+  assert.equal(metrics.overflow, false, `Horizontal overflow on ${mode} ${vpName} ${label}`);
+  assert.equal(metrics.brokenImages, 0, `Broken image on ${mode} ${vpName} ${label}`);
+  assert.equal(metrics.shadows, 0, `Unexpected box-shadow on ${mode} ${vpName} ${label}`);
+
+  for (const ratio of metrics.photoAspects) {
+    assert.ok(
+      (ratio >= 1.45 && ratio <= 1.55) || (ratio >= 1.72 && ratio <= 1.85),
+      `Aspect ratio ${ratio} outside 3:2 or 16:9 on ${mode} ${vpName} ${label}`,
+    );
+  }
+
+  for (const mt of metrics.figcaptions) {
+    assert.equal(mt, '8px', `Figcaption margin-top expected 8px, got ${mt}`);
+  }
+
+  for (const cr of metrics.credits) {
+    assert.equal(cr.fontSize, '11px', `Credit line font-size expected 11px, got ${cr.fontSize}`);
+  }
+
+  for (const pb of metrics.proseBlocks) {
+    assert.notEqual(pb.maxWidth, 'none', `Prose block missing 65ch max-width on ${label}`);
+  }
+
+  if (surface === 'reporter') {
+    assert.equal(metrics.surfaceBg, 'rgb(255, 255, 255)', 'Reporter must enforce #FFFFFF daylight canvas');
+    assert.ok(
+      metrics.minReporterTargetHeight >= 48,
+      `Reporter touch target height ${metrics.minReporterTargetHeight}px < 48px`,
+    );
+  }
+
+  if (surface === 'studio' || surface === 'tv') {
+    assert.equal(metrics.surfaceBg, 'rgb(10, 15, 26)', `${label} must use #0A0F1A dark-room navy`);
+    assert.equal(metrics.surfaceInk, 'rgb(244, 244, 244)', `${label} must use #F4F4F4 primary ink`);
+  }
+
+  console.log(`[layout:${mode}:${vpName}:${label}] PASS (imgs=${metrics.imgCount}, shadows=0, overflow=false)`);
+}
+
 async function run() {
+  const target = await acquireEditorialAuditTarget(3095);
   const browser = await chromium.launch({
     executablePath: CHROME_PATH,
     headless: true,
@@ -73,15 +189,28 @@ async function run() {
     });
     page.on('pageerror', (err) => consoleErrors.push(err.message));
 
-    await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+    // 1. Public Portal `/` tokens, layout & responsive checks
+    for (const mode of ['light', 'dark']) {
+      await page.goto(`${DEFAULT_BASE_URL}/?theme=${mode}`, { waitUntil: 'networkidle' });
+      const tokens = await verifyCoreThemeTokens(page, mode);
+      console.log(`[tokens:public:${mode}] verified`, tokens);
+
+      for (const vp of VIEWPORTS) {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await auditSurfaceMetrics(page, mode, vp.name, 'Public Reader /', 'reader');
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+
+    // 2. Authenticated `/editorial-desk` 5-Surface Style & Viewport checks
+    await openUnlockedEditorialDesk(page, target.url, 'reader', target.staffToken, 'theme=light');
 
     for (const mode of ['light', 'dark']) {
       if (mode === 'dark') {
+        await page.setViewportSize({ width: 1440, height: 900 });
         await page.getByTestId('theme-toggle').click();
       }
-
-      const tokens = await verifyCoreThemeTokens(page, mode);
-      console.log(`[tokens:${mode}] verified`, tokens);
+      await verifyCoreThemeTokens(page, mode);
 
       for (const vp of VIEWPORTS) {
         await page.setViewportSize({ width: vp.width, height: vp.height });
@@ -98,105 +227,12 @@ async function run() {
               .getByRole('button', { name: appItem.mobile })
               .click();
           }
-
-          await page.waitForSelector(`[data-surface="${appItem.surface}"]`);
-
-          const metrics = await page.evaluate((surface) => {
-            const overflow = document.documentElement.scrollWidth > window.innerWidth;
-            const imgs = [...document.querySelectorAll('img')];
-            const brokenImages = imgs.filter((i) => !i.complete || i.naturalWidth === 0).length;
-            const photoAspects = imgs.map((img) => {
-              const r = img.getBoundingClientRect();
-              return r.height > 0 ? Number((r.width / r.height).toFixed(2)) : 0;
-            });
-            const shadows = [...document.querySelectorAll('section, article, aside, button, header, footer')]
-              .filter((el) => {
-                const bs = getComputedStyle(el).boxShadow;
-                return bs && bs !== 'none';
-              }).length;
-
-            const figcaptions = [...document.querySelectorAll('figcaption')].map((fc) =>
-              getComputedStyle(fc).marginTop,
-            );
-            const credits = [...document.querySelectorAll('.nyt-credit-line')].map((c) => ({
-              fontSize: getComputedStyle(c).fontSize,
-              color: getComputedStyle(c).color,
-            }));
-            const proseBlocks = [...document.querySelectorAll('.editorial-prose')].map((p) => ({
-              maxWidth: getComputedStyle(p).maxWidth,
-            }));
-
-            const surfaceEl = document.querySelector(`[data-surface="${surface}"]`);
-            const surfaceCs = surfaceEl ? getComputedStyle(surfaceEl) : null;
-
-            let minReporterTargetHeight = 999;
-            if (surface === 'reporter' && surfaceEl) {
-              const controls = [
-                ...surfaceEl.querySelectorAll('button, input:not([type="checkbox"]):not([type="file"]), select'),
-              ];
-              for (const c of controls) {
-                const h = c.getBoundingClientRect().height;
-                if (h > 0 && h < minReporterTargetHeight) minReporterTargetHeight = h;
-              }
-            }
-
-            return {
-              overflow,
-              imgCount: imgs.length,
-              brokenImages,
-              photoAspects,
-              shadows,
-              figcaptions,
-              credits,
-              proseBlocks,
-              surfaceBg: surfaceCs?.backgroundColor ?? null,
-              surfaceInk: surfaceCs?.color ?? null,
-              minReporterTargetHeight,
-            };
-          }, appItem.surface);
-
-          assert.equal(metrics.overflow, false, `Horizontal overflow on ${mode} ${vp.name} ${appItem.key}`);
-          assert.equal(metrics.brokenImages, 0, `Broken image on ${mode} ${vp.name} ${appItem.key}`);
-          assert.equal(metrics.shadows, 0, `Unexpected box-shadow on ${mode} ${vp.name} ${appItem.key}`);
-
-          for (const ratio of metrics.photoAspects) {
-            assert.ok(
-              (ratio >= 1.45 && ratio <= 1.55) || (ratio >= 1.72 && ratio <= 1.85),
-              `Aspect ratio ${ratio} outside 3:2 or 16:9 on ${mode} ${vp.name} ${appItem.key}`,
-            );
-          }
-
-          for (const mt of metrics.figcaptions) {
-            assert.equal(mt, '8px', `Figcaption margin-top expected 8px, got ${mt}`);
-          }
-
-          for (const cr of metrics.credits) {
-            assert.equal(cr.fontSize, '11px', `Credit line font-size expected 11px, got ${cr.fontSize}`);
-          }
-
-          for (const pb of metrics.proseBlocks) {
-            assert.notEqual(pb.maxWidth, 'none', `Prose block missing 65ch max-width on ${appItem.key}`);
-          }
-
-          if (appItem.surface === 'reporter') {
-            assert.equal(metrics.surfaceBg, 'rgb(255, 255, 255)', 'Reporter must enforce #FFFFFF daylight canvas');
-            assert.ok(
-              metrics.minReporterTargetHeight >= 48,
-              `Reporter touch target height ${metrics.minReporterTargetHeight}px < 48px`,
-            );
-          }
-
-          if (appItem.surface === 'studio' || appItem.surface === 'tv') {
-            assert.equal(metrics.surfaceBg, 'rgb(10, 15, 26)', `${appItem.key} must use #0A0F1A dark-room navy`);
-            assert.equal(metrics.surfaceInk, 'rgb(244, 244, 244)', `${appItem.key} must use #F4F4F4 primary ink`);
-          }
-
-          console.log(`[layout:${mode}:${vp.name}:${appItem.key}] PASS (imgs=${metrics.imgCount}, shadows=0, overflow=false)`);
+          await auditSurfaceMetrics(page, mode, vp.name, `Desk:${appItem.key}`, appItem.surface);
         }
       }
     }
 
-    // 1920x1080 Studio & TV 5% Title-Safe Overscan & <=3 Text Element Audit
+    // 3. 1920x1080 Studio & TV 5% Title-Safe Overscan & <=3 Text Element Audit
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.getByRole('navigation', { name: 'Primary sections' }).getByRole('button', { name: 'Studio App' }).click();
     await page.waitForSelector('[data-surface="studio"]');
@@ -231,9 +267,10 @@ async function run() {
     console.log('[tv:1920x1080] PASS', tvAudit);
 
     assert.equal(consoleErrors.length, 0, `Console errors detected: ${consoleErrors.join('; ')}`);
-    console.log('ALL 5-APP MULTI-SURFACE STYLE & VIEWPORT CHECKS PASSED');
+    console.log('ALL PUBLIC & 5-APP EDITORIAL STYLE & VIEWPORT CHECKS PASSED');
   } finally {
     await browser.close();
+    await target.cleanup();
   }
 }
 

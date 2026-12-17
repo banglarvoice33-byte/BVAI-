@@ -3,9 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import sharp from 'sharp';
+import {
+  acquireEditorialAuditTarget,
+  CHROME_PATH,
+  DEFAULT_BASE_URL,
+  openUnlockedEditorialDesk,
+} from './audit-helper.mjs';
 
-const CHROME_PATH = '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
-const BASE_URL = process.env.AUDIT_URL || 'http://127.0.0.1:3000';
 const GOLDEN_DIR = path.resolve(process.cwd(), '.visual-regression/golden');
 const CURRENT_DIR = path.resolve(process.cwd(), '.visual-regression/current');
 const MAX_PIXEL_DRIFT_RATIO = 0.001;
@@ -13,7 +17,7 @@ const MAX_PIXEL_DRIFT_RATIO = 0.001;
 fs.mkdirSync(GOLDEN_DIR, { recursive: true });
 fs.mkdirSync(CURRENT_DIR, { recursive: true });
 
-async function captureStates(outputDir) {
+async function captureStates(outputDir, deskTarget) {
   const browser = await chromium.launch({
     executablePath: CHROME_PATH,
     headless: true,
@@ -27,30 +31,30 @@ async function captureStates(outputDir) {
     });
     const page = await context.newPage();
 
-    // 1. Reader Light State
-    await page.goto(`${BASE_URL}/?app=reader&theme=light`, { waitUntil: 'networkidle' });
+    // 1. Public Reader Light State
+    await page.goto(`${DEFAULT_BASE_URL}/?theme=light`, { waitUntil: 'networkidle' });
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: path.join(outputDir, 'reader-light.png') });
 
-    // 2. Reader Breaking Banner State
+    // 2. Public Reader Breaking Banner State
     await page.getByTestId('reader-breaking-banner').screenshot({
       path: path.join(outputDir, 'reader-breaking-banner.png'),
     });
 
-    // 3. Reader Hover State (on lead headline button)
+    // 3. Public Reader Hover State (on lead headline button)
     const leadBtn = page.getByRole('region', { name: 'প্রধান সংবাদ' }).locator('h1 button');
     await leadBtn.hover();
     await page.waitForTimeout(80);
     await page.screenshot({ path: path.join(outputDir, 'reader-hover.png') });
 
-    // 4. Reader Dark State
-    await page.goto(`${BASE_URL}/?app=reader&theme=dark`, { waitUntil: 'networkidle' });
+    // 4. Public Reader Dark State
+    await page.goto(`${DEFAULT_BASE_URL}/?theme=dark`, { waitUntil: 'networkidle' });
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: path.join(outputDir, 'reader-dark.png') });
 
-    // 5. TV D-Pad Focus State
+    // 5. TV D-Pad Focus State under authenticated /editorial-desk
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await page.goto(`${BASE_URL}/?app=tv&theme=dark`, { waitUntil: 'networkidle' });
+    await openUnlockedEditorialDesk(page, deskTarget.url, 'tv', deskTarget.staffToken, 'theme=dark');
     await page.waitForSelector('[data-testid="tv-queue-item-0"]');
     await page.locator('[data-surface="tv"]').focus();
     await page.keyboard.press('ArrowDown');
@@ -96,29 +100,34 @@ async function run() {
     'reader-breaking-banner.png',
   ];
 
-  const missingGolden = stateFiles.some((f) => !fs.existsSync(path.join(GOLDEN_DIR, f)));
-  if (missingGolden || process.env.UPDATE_GOLDEN === '1') {
-    console.log('Capturing fresh Golden Master snapshots to .visual-regression/golden/...');
-    await captureStates(GOLDEN_DIR);
+  const deskTarget = await acquireEditorialAuditTarget(3094);
+  try {
+    const missingGolden = stateFiles.some((f) => !fs.existsSync(path.join(GOLDEN_DIR, f)));
+    if (missingGolden || process.env.UPDATE_GOLDEN === '1') {
+      console.log('Capturing fresh Golden Master snapshots to .visual-regression/golden/...');
+      await captureStates(GOLDEN_DIR, deskTarget);
+    }
+
+    console.log('Capturing current verification pass to .visual-regression/current/...');
+    await captureStates(CURRENT_DIR, deskTarget);
+
+    for (const file of stateFiles) {
+      const goldenPath = path.join(GOLDEN_DIR, file);
+      const currentPath = path.join(CURRENT_DIR, file);
+      const result = await computePixelDriftRatio(goldenPath, currentPath);
+      console.log(
+        `[visual-diff:${file}] drift=${(result.ratio * 100).toFixed(4)}% (${result.diffPixels}/${result.totalPixels} px)`,
+      );
+      assert.ok(
+        result.ratio <= MAX_PIXEL_DRIFT_RATIO,
+        `Visual regression pixel drift ${result.ratio.toFixed(5)} > ${MAX_PIXEL_DRIFT_RATIO} on ${file}`,
+      );
+    }
+
+    console.log('ALL VISUAL REGRESSION PIXEL-DIFF CHECKS PASSED (<= 0.001 DRIFT)');
+  } finally {
+    await deskTarget.cleanup();
   }
-
-  console.log('Capturing current verification pass to .visual-regression/current/...');
-  await captureStates(CURRENT_DIR);
-
-  for (const file of stateFiles) {
-    const goldenPath = path.join(GOLDEN_DIR, file);
-    const currentPath = path.join(CURRENT_DIR, file);
-    const result = await computePixelDriftRatio(goldenPath, currentPath);
-    console.log(
-      `[visual-diff:${file}] drift=${(result.ratio * 100).toFixed(4)}% (${result.diffPixels}/${result.totalPixels} px)`,
-    );
-    assert.ok(
-      result.ratio <= MAX_PIXEL_DRIFT_RATIO,
-      `Visual regression pixel drift ${result.ratio.toFixed(5)} > ${MAX_PIXEL_DRIFT_RATIO} on ${file}`,
-    );
-  }
-
-  console.log('ALL VISUAL REGRESSION PIXEL-DIFF CHECKS PASSED (<= 0.001 DRIFT)');
 }
 
 run().catch((err) => {

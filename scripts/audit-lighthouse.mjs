@@ -10,6 +10,9 @@ const DIST_DIR = path.resolve(process.cwd(), 'dist');
 async function startStaticProdServer(port) {
   const app = express();
   app.use(express.static(DIST_DIR));
+  app.get('/api/public/feed', (_req, res) =>
+    res.json({ articles: [], videos: [], epaperEditions: [], killSwitches: {} }),
+  );
   app.get('/api/packages', (_req, res) => res.json({ packages: [] }));
   app.get('/api/reporter/submissions', (_req, res) => res.json({ submissions: [] }));
   app.get('/api/admin/governance', (_req, res) =>
