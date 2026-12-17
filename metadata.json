@@ -1,6 +1,8 @@
 {
-  "name": "BVAI Broadcast Autonomy Studio",
-  "description": "Automated Bengali broadcast news blueprint studio, conflict-free Python and FFmpeg v2.0 deployment ZIP packager, and GitHub exporter.",
+  "name": "Remix Remix Banglar Voice Studio",
+  "description": "Flagship broadcast-grade Bangla AI news portal design system, edge social card studio, and DevOps QC architecture for banglarvoice24news.com.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

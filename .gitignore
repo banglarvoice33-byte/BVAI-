@@ -6,17 +6,4 @@ coverage/
 *.log
 .env*
 !.env.example
-
-# Ignore media, backups, temp & env files
-*.mp3
-*.mp4
-*.pyc
-__pycache__/
-.vercel/
-.aistudio/
-supabase/.temp/
-backup/
-.env
-.env.*
-!.env.example
-untitled.tsx
+data/

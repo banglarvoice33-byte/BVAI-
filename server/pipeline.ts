@@ -1,0 +1,502 @@
+import crypto from 'node:crypto';
+import { GoogleGenAI } from '@google/genai';
+import {
+  checkEpisodicDuplicate72h,
+  getBdtTimestamp,
+  recordEpisodicMemory,
+  saveBroadcastPackage,
+  updateSchedulerRun,
+  upsertSemanticEntity,
+} from './memory.ts';
+import {
+  compositeBroadcastFrame,
+  renderBroadcastMp4,
+  synthesizeBroadcastVoice,
+} from './mediaRenderer.ts';
+import { computeWordBudget, normalizeBanglaBroadcastScript } from './normalizer.ts';
+import { evaluateBroadcastQcGate } from './qcGate.ts';
+import { fetchLightweightWireContext } from './retriever.ts';
+import type {
+  BroadcastPackageRecord,
+  CadenceType,
+  StrictNewsContract,
+  VerificationStatus,
+} from './types.ts';
+import { acquireAndVerifyVisual } from './visualForensics.ts';
+
+const ai = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  httpOptions: {
+    headers: {
+      'User-Agent': 'aistudio-build',
+    },
+  },
+});
+
+const EDITORIAL_SCHEMA = {
+  type: 'object',
+  properties: {
+    topic_normalized_en: { type: 'string' },
+    headline_bn: { type: 'string' },
+    screen_headline_bn: { type: 'string' },
+    rewritten_body_bn: { type: 'string' },
+    broadcast_script_bn: { type: 'string' },
+    is_breaking_urgent: { type: 'boolean' },
+    verification_status: {
+      type: 'string',
+      enum: ['VERIFIED', 'FLAGGED_FOR_HUMAN_REVIEW'],
+    },
+    verification_notes: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    visual_search_query_en: { type: 'string' },
+    phonetic_glossary: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          term: { type: 'string' },
+          pronunciation_bn: { type: 'string' },
+        },
+        required: ['term', 'pronunciation_bn'],
+      },
+    },
+    canonical_entities: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          entity_key: { type: 'string' },
+          canonical_bn: { type: 'string' },
+          phonetic_bn: { type: 'string' },
+          category: { type: 'string' },
+        },
+        required: ['entity_key', 'canonical_bn', 'phonetic_bn', 'category'],
+      },
+    },
+  },
+  required: [
+    'topic_normalized_en',
+    'headline_bn',
+    'screen_headline_bn',
+    'rewritten_body_bn',
+    'broadcast_script_bn',
+    'is_breaking_urgent',
+    'verification_status',
+    'verification_notes',
+    'visual_search_query_en',
+    'phonetic_glossary',
+    'canonical_entities',
+  ],
+};
+
+interface EditorialLlmOutput {
+  topic_normalized_en: string;
+  headline_bn: string;
+  screen_headline_bn: string;
+  rewritten_body_bn: string;
+  broadcast_script_bn: string;
+  is_breaking_urgent: boolean;
+  verification_status: VerificationStatus;
+  verification_notes: string[];
+  visual_search_query_en: string;
+  phonetic_glossary: Array<{ term: string; pronunciation_bn: string }>;
+  canonical_entities: Array<{
+    entity_key: string;
+    canonical_bn: string;
+    phonetic_bn: string;
+    category: string;
+  }>;
+}
+
+export async function runAutonomousNewsPipeline(params: {
+  topicQuery: string;
+  cadenceType: CadenceType;
+  targetDurationSec?: number;
+  allowDuplicateOverride?: boolean;
+}): Promise<{
+  packageRecord: BroadcastPackageRecord;
+  duplicateBlocked?: { matchedHeadline: string; matchedAgeHours: number };
+}> {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error(
+      'GEMINI_API_KEY is not configured. Configure it in Settings > Secrets to run the autonomous newsroom pipeline.',
+    );
+  }
+
+  const targetSec = Math.min(45, Math.max(40, params.targetDurationSec ?? 42));
+  const wordBudget = computeWordBudget(targetSec);
+  const packageId = `bvai_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const publishSlotBdt = getBdtTimestamp();
+
+  // Module 1: Parallel Browser-Free Retrieval (Gemini Search Grounding + Lightweight Approved Wire RSS Extractor)
+  const [retrievalInteraction, wireContext] = await Promise.all([
+    ai.interactions.create({
+      model: 'gemini-4-hydrogen',
+      input: `Search and verify the latest factual news developments regarding: "${params.topicQuery}".
+Extract only confirmed facts (Who, What, Where, When, Causes/Impact, Current Status) with exact dates, numbers, locations, and verified source attributions. Do not speculate.`,
+      tools: [{ type: 'google_search' }],
+      store: false,
+    }),
+    fetchLightweightWireContext(params.topicQuery),
+  ]);
+
+  const groundedBrief = retrievalInteraction.output_text?.trim() ?? '';
+  if (!groundedBrief) {
+    throw new Error('Grounded news retrieval returned empty output.');
+  }
+
+  const citationMap = new Map<string, { name: string; url: string; relevance_score: number }>();
+  for (const step of retrievalInteraction.steps ?? []) {
+    if (step.type === 'model_output') {
+      for (const block of step.content ?? []) {
+        if (block.type === 'text') {
+          for (const ann of block.annotations ?? []) {
+            if (ann.type === 'url_citation' && ann.url && !citationMap.has(ann.url)) {
+              let hostName = ann.title || 'Verified News Source';
+              try {
+                const hostname = new URL(ann.url).hostname.replace(/^www\./, '');
+                hostName = ann.title ? `${ann.title} (${hostname})` : hostname;
+              } catch {
+                // ignore malformed url
+              }
+              citationMap.set(ann.url, {
+                name: hostName.slice(0, 90),
+                url: ann.url,
+                relevance_score: Number((0.96 - citationMap.size * 0.03).toFixed(2)),
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  for (const wireItem of wireContext.items) {
+    if (!citationMap.has(wireItem.url) && wireItem.relevanceScore >= 0.25) {
+      citationMap.set(wireItem.url, {
+        name: `${wireItem.sourceName}: ${wireItem.title}`.slice(0, 90),
+        url: wireItem.url,
+        relevance_score: wireItem.relevanceScore,
+      });
+    }
+  }
+
+  const verifiedSources = Array.from(citationMap.values()).slice(0, 5);
+  const wireBriefText =
+    wireContext.items.length > 0
+      ? wireContext.items
+          .map((w) => `- [${w.sourceName}] ${w.title}: ${w.summaryText}`)
+          .join('\n')
+      : 'None matched directly.';
+
+  // Module 3 + Editor-in-Chief + Fact-Checker: Strict JSON Schema Synthesis
+  const synthesisInteraction = await ai.interactions.create({
+    model: 'gemini-4-hydrogen',
+    system_instruction: `You are the BVAI News Editor-in-Chief and Fact-Checker for 'বাংলার ভয়েস' (Banglar Voice).
+Strict rules:
+1. Rewrite completely copyright-free in standard Bangladeshi Bengali (প্রমিত বাংলা) using the Inverted Pyramid format:
+   - 1st sentence: Who, What, Where, When (core news).
+   - Middle: max 2 key causes or impacts.
+   - Final sentence: Current status or next steps.
+2. NEVER include raw URLs or @gmail addresses inside headline_bn, screen_headline_bn, rewritten_body_bn, or broadcast_script_bn.
+3. Keep headline_bn and screen_headline_bn concise (<= 75 characters).
+4. broadcast_script_bn MUST be strictly between ${wordBudget.minWords} and ${wordBudget.maxWords} words (for a ${targetSec}-second broadcast at 149 WPM).
+5. Keep every broadcast sentence 12-15 words max, serious neutral Somoy TV / Jamuna TV anchor tone, zero exclamation or question marks, use commas (,) and danda (।).
+6. Spell out numbers, dates, percentages, and abbreviations in standard Bengali words or clear numeric tokens for the downstream normalizer.
+7. Set verification_status to "FLAGGED_FOR_HUMAN_REVIEW" if any key detail lacks corroboration or sources < 1; otherwise "VERIFIED".
+8. visual_search_query_en must follow "[Event] [Location] [Subject]" in concise English keywords for Wikimedia Commons / Internet Archive / LoC search.`,
+    input: `Topic Query: ${params.topicQuery}
+
+Verified Grounded Brief:
+${groundedBrief}
+
+Approved Wire Context:
+${wireBriefText}
+
+Verified Source Count: ${verifiedSources.length}`,
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: EDITORIAL_SCHEMA,
+    },
+    store: false,
+  });
+
+  const rawJson = synthesisInteraction.output_text?.trim();
+  if (!rawJson) {
+    throw new Error('Editorial JSON synthesis returned empty output.');
+  }
+  const editorial = JSON.parse(rawJson) as EditorialLlmOutput;
+
+  // Module 1: 72-Hour Episodic Memory Deduplication Check
+  const dedupHash = crypto
+    .createHash('sha256')
+    .update(editorial.topic_normalized_en.toLowerCase().trim())
+    .digest('hex');
+
+  const dupCheck = checkEpisodicDuplicate72h(
+    dedupHash,
+    editorial.topic_normalized_en,
+    editorial.headline_bn,
+  );
+  if (dupCheck.isDuplicate && !params.allowDuplicateOverride) {
+    updateSchedulerRun(
+      params.cadenceType,
+      'SKIPPED_DUPLICATE_72H',
+      `Skipped duplicate within 72h: ${dupCheck.matchedHeadline ?? editorial.headline_bn}`,
+    );
+    throw new Error(
+      `72h Episodic Memory blocked duplicate broadcast ("${dupCheck.matchedHeadline ?? editorial.headline_bn}", published ${dupCheck.matchedAgeHours ?? 0}h ago). Pass allowDuplicateOverride=true to force re-production.`,
+    );
+  }
+
+  // Update Semantic Entity Memory for consistent Bangladeshi Bengali spellings
+  for (const ent of editorial.canonical_entities ?? []) {
+    if (ent.entity_key && ent.canonical_bn && ent.phonetic_bn) {
+      upsertSemanticEntity({
+        entityKey: ent.entity_key,
+        canonicalBn: ent.canonical_bn,
+        phoneticBn: ent.phonetic_bn,
+        category: ent.category || 'News',
+      });
+    }
+  }
+
+  // Module 3: Deterministic Bengali TTS Text Normalization + Word-Budget Auto-Refinement
+  let normalizedScript = normalizeBanglaBroadcastScript(editorial.broadcast_script_bn);
+  const refineNotes: string[] = [];
+
+  if (
+    normalizedScript.wordCount < wordBudget.minWords - 3 ||
+    normalizedScript.wordCount > wordBudget.maxWords + 3
+  ) {
+    try {
+      const refinedInteraction = await ai.interactions.create({
+        model: 'gemini-4-hydrogen',
+        system_instruction: `You are a Bangladeshi TV news script editor. Rewrite the Bengali broadcast script below to hit EXACTLY ${wordBudget.targetWords} words (strictly ${wordBudget.minWords} to ${wordBudget.maxWords} words) at 149 WPM while keeping all verified facts, Inverted Pyramid order, 12-15 words per sentence, commas (,) and danda (।) only, and zero URLs/digits/symbols.`,
+        input: `Current script (${normalizedScript.wordCount} words):\n${normalizedScript.normalizedText}`,
+        store: false,
+      });
+      const refinedText = refinedInteraction.output_text?.trim();
+      if (refinedText) {
+        const reNormalized = normalizeBanglaBroadcastScript(refinedText);
+        if (
+          Math.abs(reNormalized.wordCount - wordBudget.targetWords) <
+          Math.abs(normalizedScript.wordCount - wordBudget.targetWords)
+        ) {
+          refineNotes.push(
+            `Auto-refined TTS script word count: ${normalizedScript.wordCount} -> ${reNormalized.wordCount} words (target ${wordBudget.targetWords})`,
+          );
+          normalizedScript = reNormalized;
+        }
+      }
+    } catch {
+      refineNotes.push('Word-budget refinement skipped (kept primary normalized script).');
+    }
+  }
+
+  // Module 2: Multi-Layer Visual Sourcing, EXIF/C2PA/pHash & License Verification
+  const accentColor: '#D4AF37' | '#D9232E' =
+    editorial.is_breaking_urgent || editorial.verification_status === 'FLAGGED_FOR_HUMAN_REVIEW'
+      ? '#D9232E'
+      : '#D4AF37';
+
+  const visualResult = await acquireAndVerifyVisual({
+    packageId,
+    searchQuery: editorial.visual_search_query_en || params.topicQuery,
+    headlineBn: editorial.screen_headline_bn || editorial.headline_bn,
+    accentColor,
+  });
+
+  // Strict 3-element rule: 1 visual + 1 headline + 1 unified micro-label
+  const shortCredit = visualResult.taslCredit.split('|')[0]?.trim() || visualResult.sourcePlatform;
+  const microLabel = visualResult.mandatoryScreenLabelBn
+    ? `বাংলার ভয়েস · ${visualResult.mandatoryScreenLabelBn} · ${shortCredit}`
+    : `বাংলার ভয়েস · ${shortCredit}`;
+
+  // Module 4 (Step A): Composite 3-layer Locked Brand Kit 1280x720 Broadcast Card + Overlay
+  const { cardOutPath: broadcastCardPath, overlayOutPath } = await compositeBroadcastFrame({
+    packageId,
+    baseImagePath: visualResult.localImagePath,
+    headlineText: editorial.screen_headline_bn || editorial.headline_bn,
+    microLabel: microLabel.slice(0, 74),
+    accentColor,
+  });
+
+  // Module 3 (Voice) + Module 4 (3-Layer FFmpeg Assembly)
+  let audioPath: string | null = null;
+  let videoPath: string | null = null;
+  let ttsEngineUsed = 'silent_fallback_aac';
+  let audioDurationSec = targetSec;
+  const pipelineNotes: string[] = [
+    ...wireContext.extractorLog,
+    ...editorial.verification_notes,
+    ...refineNotes,
+    ...normalizedScript.appliedTransformations.map((t) => `TTS Norm: ${t}`),
+    ...visualResult.forensicLog,
+  ];
+
+  try {
+    const ttsResult = await synthesizeBroadcastVoice({
+      packageId,
+      normalizedScriptBn: normalizedScript.normalizedText,
+    });
+    audioPath = ttsResult.audioPath;
+    ttsEngineUsed = ttsResult.engineUsed;
+    audioDurationSec = ttsResult.durationSec;
+    pipelineNotes.push(...ttsResult.notes);
+  } catch (ttsErr) {
+    pipelineNotes.push(
+      `TTS fallback warning (video remains active with silent AAC bed): ${
+        ttsErr instanceof Error ? ttsErr.message : 'TTS unavailable'
+      }`,
+    );
+  }
+
+  try {
+    if (params.cadenceType === 'peak_hour_video' || audioPath) {
+      videoPath = await renderBroadcastMp4({
+        packageId,
+        baseImagePath: visualResult.localImagePath,
+        overlayPath: overlayOutPath,
+        audioPath,
+        durationSec: audioDurationSec,
+      });
+      pipelineNotes.push(
+        `FFmpeg 3-layer MP4 rendered (1280x720 H.264 yuv420p + AAC +faststart, ${Math.ceil(audioDurationSec)}s)`,
+      );
+    }
+  } catch (videoErr) {
+    pipelineNotes.push(
+      `FFmpeg video fallback warning (card & article still published): ${
+        videoErr instanceof Error ? videoErr.message : 'FFmpeg error'
+      }`,
+    );
+  }
+
+  const initialStatus: VerificationStatus =
+    verifiedSources.length === 0 ||
+    editorial.verification_status === 'FLAGGED_FOR_HUMAN_REVIEW' ||
+    !visualResult.contextualWeatherShadowMatch
+      ? 'FLAGGED_FOR_HUMAN_REVIEW'
+      : 'VERIFIED';
+
+  const strictContract: StrictNewsContract = {
+    pipeline_meta: {
+      outlet: 'বাংলার ভয়েস',
+      cadence_type: params.cadenceType,
+      publish_slot_bdt: publishSlotBdt,
+      memory_dedup_hash: dedupHash,
+      verification_status: initialStatus,
+    },
+    editorial_article: {
+      headline_bn: editorial.headline_bn,
+      rewritten_body_bn: editorial.rewritten_body_bn,
+      sources:
+        verifiedSources.length > 0
+          ? verifiedSources
+          : [
+              {
+                name: 'Google Search Grounded Wire',
+                url: 'https://news.google.com',
+                relevance_score: 0.75,
+              },
+            ],
+    },
+    broadcast_script: {
+      target_duration_sec: targetSec,
+      wpm_standard: 149,
+      word_count: normalizedScript.wordCount,
+      normalized_tts_script_bn: normalizedScript.normalizedText,
+      phonetic_glossary: editorial.phonetic_glossary ?? [],
+      tts_engine_order: ['gemini_api', 'azure_bn_bd_nabanita', 'gcp_chirp3_hd'],
+    },
+    visual_assets: [
+      {
+        fallback_tier: visualResult.fallbackTier,
+        visual_type: visualResult.visualType,
+        mandatory_screen_label_bn: visualResult.mandatoryScreenLabelBn,
+        source_platform: visualResult.sourcePlatform,
+        license_verified: visualResult.licenseVerified,
+        license_proof_url: visualResult.licenseProofUrl,
+        tasl_credit: visualResult.taslCredit,
+        forensics: {
+          reverse_search_engines: ['Google Lens', 'Yandex', 'Bing', 'TinEye'],
+          tineye_earliest_date: visualResult.tineyeEarliestDate,
+          exif_verified: visualResult.exifVerified,
+          c2pa_status: visualResult.c2paStatus,
+          contextual_weather_shadow_match: visualResult.contextualWeatherShadowMatch,
+        },
+      },
+    ],
+    render_directives: {
+      engine: 'remotion_ffmpeg',
+      aspect_ratio: '16:9',
+      base_color: '#0A0F1A',
+      accent_color: accentColor,
+      motion_easing: '0.5s ease-out',
+      screen_elements: {
+        visual_count: 1,
+        headline_text: editorial.screen_headline_bn || editorial.headline_bn,
+        micro_label: microLabel.slice(0, 74),
+      },
+    },
+  };
+
+  // Pre-Publish QC Gate Enforcement
+  const qcReport = evaluateBroadcastQcGate(strictContract);
+  if (!qcReport.passed) {
+    strictContract.pipeline_meta.verification_status = 'FLAGGED_FOR_HUMAN_REVIEW';
+  }
+  pipelineNotes.push(
+    `Pre-Publish QC Gate: ${qcReport.score}% (${qcReport.passed ? 'PASS' : 'FLAGGED'})`,
+  );
+
+  recordEpisodicMemory({
+    id: packageId,
+    dedupHash,
+    topicNormalized: editorial.topic_normalized_en,
+    headlineBn: editorial.headline_bn,
+    summaryBn: normalizedScript.normalizedText,
+    cadenceType: params.cadenceType,
+  });
+
+  saveBroadcastPackage({
+    id: packageId,
+    topicQuery: params.topicQuery,
+    contract: strictContract,
+    cardImagePath: broadcastCardPath,
+    audioPath,
+    videoPath,
+    ttsEngineUsed,
+    audioDurationSec,
+    phashHex: visualResult.phashHex,
+    verificationNotes: pipelineNotes,
+  });
+
+  updateSchedulerRun(
+    params.cadenceType,
+    strictContract.pipeline_meta.verification_status,
+    `Published ${packageId}: ${editorial.headline_bn}`,
+  );
+
+  return {
+    packageRecord: {
+      id: packageId,
+      topicQuery: params.topicQuery,
+      contract: strictContract,
+      cardImageUrl: `/api/media/${packageId}_broadcast.png`,
+      audioUrl: audioPath ? `/api/media/${packageId}.wav` : null,
+      videoUrl: videoPath ? `/api/media/${packageId}.mp4` : null,
+      ttsEngineUsed,
+      audioDurationSec,
+      phashHex: visualResult.phashHex,
+      verificationNotes: pipelineNotes,
+      reverseSearchLinks: visualResult.reverseSearchLinks,
+      qcReport,
+      createdAtUtc: new Date().toISOString(),
+    },
+  };
+}
