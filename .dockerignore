@@ -9,7 +9,6 @@ supabase
 *.md
 *.txt
 *.pdf
-*.html
 *.zip
 *.mp3
 *.mp4
