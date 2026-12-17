@@ -40,7 +40,13 @@ jobs:
           if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
             echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | tr -d '\r\n' | base64 -d > "$KEYSTORE_PATH" || true
           fi
-          if [ -s "$KEYSTORE_PATH" ] && keytool -list -keystore "$KEYSTORE_PATH" -storepass "${{ secrets.ANDROID_KEYSTORE_PASS }}" >/dev/null 2>&1; then
+          KEYSTORE_VALID=0
+          if [ -s "$KEYSTORE_PATH" ] && [ -n "${{ secrets.ANDROID_KEYSTORE_PASS }}" ]; then
+            if keytool -list -keystore "$KEYSTORE_PATH" -storepass "${{ secrets.ANDROID_KEYSTORE_PASS }}" >/dev/null 2>&1; then
+              KEYSTORE_VALID=1
+            fi
+          fi
+          if [ "$KEYSTORE_VALID" -eq 1 ]; then
             echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
             echo "ANDROID_KEYSTORE_PASS=${{ secrets.ANDROID_KEYSTORE_PASS }}" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> "$GITHUB_ENV"
