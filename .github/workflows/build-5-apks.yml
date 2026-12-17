@@ -92,7 +92,9 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ env.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ env.ANDROID_KEY_PASS }}
         run: |
-          npx cap copy android
+          rm -rf android/app/src/main/assets/public
+          mkdir -p android/app/src/main/assets/public
+          cp -r dist/* android/app/src/main/assets/public/
           gradle -p android \
             assembleReaderRelease \
             assembleReporterRelease \
