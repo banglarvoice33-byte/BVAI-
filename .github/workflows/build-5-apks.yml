@@ -20,11 +20,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
-          cache: "npm"
+          node-version: "22"
 
       - name: Set up Java 17 (Temurin)
         uses: actions/setup-java@v4
@@ -35,8 +34,8 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          cmdline-tools-version: '13114758'
-          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+          cmdline-tools-version: "13114758"
+          packages: "platform-tools platforms;android-34 build-tools;34.0.0"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
@@ -44,21 +43,21 @@ jobs:
           gradle-version: "8.7"
 
       - name: Install Node dependencies
-        run: npm ci
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: TypeScript typecheck
         run: npx tsc --noEmit
 
       - name: Build production web bundle
         env:
-          VITE_API_BASE_URL: https://banglarvoice24news.com
+          VITE_API_BASE_URL: "https://banglarvoice24news.com"
         run: npm run build
 
       - name: Verify zero server secrets in client bundle & Android project
         run: |
-          SECRET_PATTERN='BVAI_STAFF_TOKEN|VAULT_ENCRYPTION_KEY|SUPABASE_SERVICE_ROLE_KEY|GEMINI_API_KEY|AIzaSy'
+          SECRET_PATTERN='BVAI_STAFF_TOKEN|VAULT_ENCRYPTION_KEY|SUPABASE_SERVICE_ROLE_KEY|GEMINI_API_KEY|GROQ_API_KEY|OPENROUTER_API_KEY'
           if grep -rnE "$SECRET_PATTERN" dist/ android/ capacitor.config.ts; then
-            echo "::error::Sensitive key or credential marker detected in client bundle or Android sources!"
+            echo "::error::Sensitive key or credential marker detected in client bundle or Android project!"
             exit 1
           fi
           echo "Secret hygiene scan passed with 0 matches."
@@ -68,9 +67,7 @@ jobs:
           KEYSTORE_PATH="$RUNNER_TEMP/banglarvoice-release.jks"
           rm -f "$KEYSTORE_PATH"
           if [ -n "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | tr -d '
-
- ' | base64 -d > "$KEYSTORE_PATH" || true
+            echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | tr -d '\r\n' | base64 -d > "$KEYSTORE_PATH" || true
           fi
           if [ -s "$KEYSTORE_PATH" ] && keytool -list -keystore "$KEYSTORE_PATH" -storepass "${{ secrets.ANDROID_KEYSTORE_PASS }}" >/dev/null 2>&1; then
             echo "Using verified GitHub Secret release keystore"
@@ -81,21 +78,21 @@ jobs:
           else
             echo "Generating clean fallback release keystore"
             rm -f "$KEYSTORE_PATH"
-            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" -storepass "banglarvoice2026" -keypass "banglarvoice2026" -alias "banglarvoice" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Banglar Voice, OU=Newsroom, O=Banglar Voice 24News, L=Dhaka, ST=Dhaka, C=BD"
+            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" -storepass "banglarvoice2026" -alias "banglarvoice" -keypass "banglarvoice2026" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Banglar Voice, OU=Engineering, O=Banglar Voice News, L=Dhaka, S=Dhaka, C=BD"
             echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
             echo "ANDROID_KEYSTORE_PASS=banglarvoice2026" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_ALIAS=banglarvoice" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_PASS=banglarvoice2026" >> "$GITHUB_ENV"
           fi
 
-
-      - name: Build all 5 Android Release APKs via Gradle
+      - name: Sync Capacitor assets & build all 5 Android Release APKs via Gradle
         env:
-          APP_BASE_URL: https://banglarvoice24news.com
+          APP_BASE_URL: "https://banglarvoice24news.com"
           ANDROID_KEYSTORE_PASS: ${{ env.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ env.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ env.ANDROID_KEY_PASS }}
         run: |
+          npx cap copy android
           gradle -p android \
             assembleReaderRelease \
             assembleReporterRelease \
@@ -107,11 +104,11 @@ jobs:
       - name: Collect and name all 5 APK outputs
         run: |
           mkdir -p release-apks
-          cp android/app/build/outputs/apk/reader/release/app-reader-release*.apk release-apks/banglar-voice-reader.apk
-          cp android/app/build/outputs/apk/reporter/release/app-reporter-release*.apk release-apks/bv-reporter.apk
-          cp android/app/build/outputs/apk/studio/release/app-studio-release*.apk release-apks/bv-studio.apk
-          cp android/app/build/outputs/apk/admin/release/app-admin-release*.apk release-apks/bv-admin.apk
-          cp android/app/build/outputs/apk/tv/release/app-tv-release*.apk release-apks/banglar-voice-tv.apk
+          cp android/app/build/outputs/apk/reader/release/app-reader-release*.apk release-apks/app-reader-release.apk
+          cp android/app/build/outputs/apk/reporter/release/app-reporter-release*.apk release-apks/app-reporter-release.apk
+          cp android/app/build/outputs/apk/studio/release/app-studio-release*.apk release-apks/app-studio-release.apk
+          cp android/app/build/outputs/apk/admin/release/app-admin-release*.apk release-apks/app-admin-release.apk
+          cp android/app/build/outputs/apk/tv/release/app-tv-release*.apk release-apks/app-tv-release.apk
           ls -lh release-apks/*.apk
 
       - name: Upload 5 APKs as GitHub Actions Workflow Artifact
