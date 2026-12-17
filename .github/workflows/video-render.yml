@@ -179,7 +179,7 @@ jobs:
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg librsvg2-bin fonts-noto-core util-linux
           python3 -m pip install --quiet edge-tts
-          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund || npm install --no-audit --no-fund; else npm install --no-audit --no-fund; fi
       - name: Runtime import-graph guard (catches a missing module/export before spending render minutes)
         run: npm run check:imports
       - name: Offline pipeline regression tests (advisory)

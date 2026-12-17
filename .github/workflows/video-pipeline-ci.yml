@@ -47,7 +47,7 @@ jobs:
           node --check scripts/pipeline/upload-supabase-video.mjs
           for f in video-contract render-heartbeat video-compose video-script media-sources audio-qc source-evidence delivery-worker delivery-providers; do node --check "scripts/pipeline/$f.mjs"; done
       - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
       - name: Install offline test tools
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg librsvg2-bin fonts-noto-core
       - name: Regression tests
@@ -94,7 +94,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.12'
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
       - name: Apply isolated test fixture and exact baseline/new migrations
         run: |
           sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-client

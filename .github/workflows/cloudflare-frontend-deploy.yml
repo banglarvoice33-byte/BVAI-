@@ -42,6 +42,6 @@ jobs:
           npx wrangler deploy --keep-vars
           printf "%s" "$SUPABASE_URL" | npx wrangler secret put SUPABASE_URL --name bvai
           printf "%s" "$SUPABASE_SERVICE_ROLE_KEY" | npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY --name bvai
-          printf "%s" "$NEXT_PUBLIC_SUPABASE_URL" | npx wrangler secret put NEXT_PUBLIC_SUPABASE_URL --name bvai
-          printf "%s" "$NEXT_PUBLIC_SUPABASE_ANON_KEY" | npx wrangler secret put NEXT_PUBLIC_SUPABASE_ANON_KEY --name bvai
-          printf "%s" "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY" | npx wrangler secret put NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY --name bvai
+# Skipped NEXT_PUBLIC_* secret put (already bound as plain var)
+# Skipped NEXT_PUBLIC_* secret put (already bound as plain var)
+# Skipped NEXT_PUBLIC_* secret put (already bound as plain var)
