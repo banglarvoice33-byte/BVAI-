@@ -18,17 +18,18 @@
     ]
   },
   "exclude": [
-    "node_modules",
     "dist",
+    "node_modules",
+    "server/templates/**",
     "src/App.tsx",
-    "src/db/**",
+    "src/components/ArchitectureBlueprint.tsx",
+    "src/components/AudioMiniPlayer.tsx",
+    "src/components/EditorialDeskShell.tsx",
     "src/components/PortalView.tsx",
     "src/components/PublicPortalExtras.tsx",
     "src/components/StudioApp.tsx",
     "src/components/StudioCardDesigner.tsx",
-    "src/components/EditorialDeskShell.tsx",
-    "src/components/ArchitectureBlueprint.tsx",
-    "src/components/AudioMiniPlayer.tsx"
+    "src/db/**"
   ],
   "files": [
     "src/main.tsx",

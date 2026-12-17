@@ -4,8 +4,10 @@ import {
   checkEpisodicDuplicate72h,
   getBdtTimestamp,
   recordEpisodicMemory,
+  recordSocialPublishLog,
   saveBroadcastPackage,
   updateSchedulerRun,
+  upsertPublicArticle,
   upsertSemanticEntity,
 } from './memory.ts';
 import {
@@ -474,6 +476,59 @@ Verified Source Count: ${verifiedSources.length}`,
     audioDurationSec,
     phashHex: visualResult.phashHex,
     verificationNotes: pipelineNotes,
+  });
+
+  const bodyParas = strictContract.editorial_article.rewritten_body_bn
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const durSec = Math.max(40, Math.round(audioDurationSec || 42));
+  const mins = Math.floor(durSec / 60);
+  const secs = durSec % 60;
+  const bnDigits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  const durLabel = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`.replace(
+    /\d/g,
+    (d) => bnDigits[Number(d)],
+  );
+
+  upsertPublicArticle({
+    id: packageId,
+    slug: packageId,
+    category: 'বাংলাদেশ',
+    headline: strictContract.editorial_article.headline_bn,
+    deck: bodyParas[0] ?? strictContract.broadcast_script.normalized_tts_script_bn,
+    bodyParagraphs:
+      bodyParas.length > 0
+        ? bodyParas
+        : [strictContract.broadcast_script.normalized_tts_script_bn],
+    imageUrl: `/api/media/${packageId}_broadcast.png`,
+    imageAlt: strictContract.editorial_article.headline_bn,
+    captionBn: visualResult.mandatoryScreenLabelBn
+      ? `${visualResult.mandatoryScreenLabelBn} · স্বয়ংক্রিয়ভাবে যাচাইকৃত সংবাদ চিত্র`
+      : 'স্বয়ংক্রিয়ভাবে যাচাইকৃত সংবাদ চিত্র',
+    photoCredit: visualResult.taslCredit,
+    aspectRatio: '16:9',
+    imageWidth: 1280,
+    imageHeight: 720,
+    publishedLabel: `BDT ${publishSlotBdt.slice(11, 16)} · স্বয়ংক্রিয় বুলেটিন`,
+    readMinutes: '২ মিনিট পড়া',
+    audioDurationSec: durSec,
+    audioDurationLabel: durLabel,
+    anchorScriptBn: strictContract.broadcast_script.normalized_tts_script_bn,
+    sourceName: verifiedSources[0]?.name ?? 'বাংলার ভয়েস ডেস্ক',
+    sourceUrl: verifiedSources[0]?.url ?? 'https://banglarvoice24news.com',
+    isBreaking: accentColor === '#D9232E',
+    audioUrl: audioPath ? `/api/media/${packageId}.wav` : null,
+    screenLabelBn: visualResult.mandatoryScreenLabelBn,
+  });
+
+  recordSocialPublishLog({
+    id: `soc_${packageId}`,
+    packageId,
+    channel: 'portal',
+    status: strictContract.pipeline_meta.verification_status === 'VERIFIED' ? 'published' : 'queued',
+    externalRef: `https://banglarvoice24news.com/news/${packageId}`,
+    detail: `Pipeline persisted verified article & card (${strictContract.pipeline_meta.verification_status}).`,
   });
 
   updateSchedulerRun(

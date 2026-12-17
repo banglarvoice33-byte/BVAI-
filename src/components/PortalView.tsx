@@ -17,6 +17,8 @@ import {
 
 interface PortalViewProps {
   livePackages: BroadcastPackageRecord[];
+  publicArticles?: NewsArticle[];
+  publicMode?: boolean;
   activeAudioId: string | null;
   isAudioPlaying: boolean;
   breakingOverride?: boolean;
@@ -75,6 +77,8 @@ function packageToPortalArticle(pkg: BroadcastPackageRecord): NewsArticle {
 
 export function PortalView({
   livePackages,
+  publicArticles,
+  publicMode = false,
   activeAudioId,
   isAudioPlaying,
   breakingOverride = true,
@@ -98,8 +102,11 @@ export function PortalView({
 
   const combinedArticles = useMemo(() => {
     const liveArticles = livePackages.map(packageToPortalArticle);
-    return [...liveArticles, ...ARTICLES];
-  }, [livePackages]);
+    const baseArticles =
+      publicArticles && publicArticles.length > 0 ? publicArticles : ARTICLES;
+    const seen = new Set(liveArticles.map((a) => a.id));
+    return [...liveArticles, ...baseArticles.filter((a) => !seen.has(a.id))];
+  }, [livePackages, publicArticles]);
 
   const leadArticle = combinedArticles[0];
   const briefingRail = combinedArticles.slice(1, 5);
@@ -284,14 +291,16 @@ export function PortalView({
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => onOpenInStudio(leadArticle)}
-                  className="font-bangla inline-flex min-h-[40px] items-center gap-2 rounded-sm border border-[var(--nyt-border-strong)] bg-[var(--nyt-canvas)] px-4 py-2 text-xs font-semibold text-[var(--nyt-ink-primary)] whitespace-nowrap shrink-0 transition-colors hover:bg-[var(--nyt-well)]"
-                >
-                  <ImageIcon className="h-3.5 w-3.5 text-[var(--nyt-editorial-blue-ink)]" aria-hidden="true" />
-                  <span>স্টুডিও কার্ড প্রিভিউ</span>
-                </button>
+                {!publicMode && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenInStudio(leadArticle)}
+                    className="font-bangla inline-flex min-h-[40px] items-center gap-2 rounded-sm border border-[var(--nyt-border-strong)] bg-[var(--nyt-canvas)] px-4 py-2 text-xs font-semibold text-[var(--nyt-ink-primary)] whitespace-nowrap shrink-0 transition-colors hover:bg-[var(--nyt-well)]"
+                  >
+                    <ImageIcon className="h-3.5 w-3.5 text-[var(--nyt-editorial-blue-ink)]" aria-hidden="true" />
+                    <span>স্টুডিও কার্ড প্রিভিউ</span>
+                  </button>
+                )}
               </div>
             </div>
           </article>
@@ -375,13 +384,15 @@ export function PortalView({
                         <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>শুনুন ({item.audioDurationLabel})</span>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenInStudio(item)}
-                        className="font-bangla inline-flex min-h-[36px] items-center text-xs font-medium text-[var(--nyt-ink-secondary)] transition-colors hover:text-[var(--nyt-ink-primary)]"
-                      >
-                        কার্ড দেখুন
-                      </button>
+                      {!publicMode && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenInStudio(item)}
+                          className="font-bangla inline-flex min-h-[36px] items-center text-xs font-medium text-[var(--nyt-ink-secondary)] transition-colors hover:text-[var(--nyt-ink-primary)]"
+                        >
+                          কার্ড দেখুন
+                        </button>
+                      )}
                     </div>
                   </div>
                 </article>
@@ -597,16 +608,18 @@ export function PortalView({
                   <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>অডিও শুনুন</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenInStudio(readingArticle);
-                    setReadingArticle(null);
-                  }}
-                  className="font-bangla inline-flex min-h-[40px] items-center gap-2 rounded-sm border border-[var(--nyt-border-strong)] bg-[var(--nyt-canvas)] px-4 py-2 font-semibold text-[var(--nyt-ink-primary)] hover:bg-[var(--nyt-well)]"
-                >
-                  <span>সোশ্যাল কার্ড তৈরি করুন</span>
-                </button>
+                {!publicMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenInStudio(readingArticle);
+                      setReadingArticle(null);
+                    }}
+                    className="font-bangla inline-flex min-h-[40px] items-center gap-2 rounded-sm border border-[var(--nyt-border-strong)] bg-[var(--nyt-canvas)] px-4 py-2 font-semibold text-[var(--nyt-ink-primary)] hover:bg-[var(--nyt-well)]"
+                  >
+                    <span>সোশ্যাল কার্ড তৈরি করুন</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

@@ -1,66 +1,27 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Moon, Radio, Sun } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { Moon, Sun } from 'lucide-react';
 import type {
-  AdminRoleName,
-  BroadcastPackageRecord,
-  ComplianceAuditLogRecord,
-  FieldSubmissionRecord,
+  EpaperEditionRecord,
   KillSwitchKey,
-  KillSwitchRecord,
-  RbacRoleRecord,
+  YouTubeVideoRecord,
 } from '../server/types';
 import { ARTICLES, type NewsArticle } from './data/newsroomData';
-import { AdminApp } from './components/AdminApp';
-import type { MemorySnapshot, SchedulerStatus } from './components/AgentMemoryDesk';
 import { AudioMiniPlayer } from './components/AudioMiniPlayer';
 import { PortalView } from './components/PortalView';
-import { ReporterApp } from './components/ReporterApp';
-import { StudioApp } from './components/StudioApp';
-import { TvPlayoutApp } from './components/TvPlayoutApp';
+import { PublicPortalExtras } from './components/PublicPortalExtras';
 
-type AppSurface = 'reader' | 'reporter' | 'studio' | 'admin' | 'tv';
+const EditorialDeskShell = lazy(() => import('./components/EditorialDeskShell'));
+
 type ThemeMode = 'light' | 'dark';
 
-const EMPTY_MEMORY: MemorySnapshot = {
-  episodic: [],
-  semanticEntities: [],
-  visualPhash: [],
-};
-
-const NAV_ITEMS: ReadonlyArray<{ key: AppSurface; label: string; mobileLabel: string }> = [
-  { key: 'reader', label: 'Reader App', mobileLabel: 'Reader' },
-  { key: 'reporter', label: 'Reporter App', mobileLabel: 'Report' },
-  { key: 'studio', label: 'Studio App', mobileLabel: 'Studio' },
-  { key: 'admin', label: 'Admin App', mobileLabel: 'Admin' },
-  { key: 'tv', label: 'TV Playout', mobileLabel: 'TV' },
-];
-
-const ROLE_OPTIONS: readonly AdminRoleName[] = [
-  'Editor-in-Chief',
-  'Fact-Checker',
-  'Broadcast Producer',
-  'Field Reporter',
-  'Compliance Auditor',
-];
-
-function getInitialAppFromUrl(): AppSurface {
-  if (typeof window === 'undefined') return 'reader';
-  const param = new URLSearchParams(window.location.search).get('app');
-  if (
-    param === 'reader' ||
-    param === 'reporter' ||
-    param === 'studio' ||
-    param === 'admin' ||
-    param === 'tv'
-  ) {
-    return param;
-  }
-  return 'reader';
+function isEditorialDeskRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  const p = window.location.pathname;
+  return p === '/editorial-desk' || p.startsWith('/editorial-desk/');
 }
 
 export default function App() {
-  const [activeApp, setActiveApp] = useState<AppSurface>(getInitialAppFromUrl);
-  const [activeRole, setActiveRole] = useState<AdminRoleName>('Editor-in-Chief');
+  const [isEditorialDesk] = useState<boolean>(isEditorialDeskRoute);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     if (typeof window !== 'undefined') {
       const p = new URLSearchParams(window.location.search).get('theme');
@@ -72,15 +33,14 @@ export default function App() {
     return 'light';
   });
 
-  const [packages, setPackages] = useState<BroadcastPackageRecord[]>([]);
-  const [submissions, setSubmissions] = useState<FieldSubmissionRecord[]>([]);
-  const [roles, setRoles] = useState<RbacRoleRecord[]>([]);
-  const [killSwitches, setKillSwitches] = useState<KillSwitchRecord[]>([]);
-  const [auditLogs, setAuditLogs] = useState<ComplianceAuditLogRecord[]>([]);
-  const [memory, setMemory] = useState<MemorySnapshot>(EMPTY_MEMORY);
-  const [scheduler, setScheduler] = useState<SchedulerStatus | null>(null);
+  const [publicArticles, setPublicArticles] = useState<NewsArticle[]>(ARTICLES);
+  const [videos, setVideos] = useState<YouTubeVideoRecord[]>([]);
+  const [epaperEditions, setEpaperEditions] = useState<EpaperEditionRecord[]>([]);
+  const [killSwitches, setKillSwitches] = useState<Partial<Record<KillSwitchKey, boolean>>>({
+    tv_breaking_banner_override: true,
+    emergency_broadcast_freeze: false,
+  });
 
-  const [studioArticle, setStudioArticle] = useState<NewsArticle>(ARTICLES[0]);
   const [activeAudioArticle, setActiveAudioArticle] = useState<NewsArticle | null>(null);
   const [isAudioPlaying, setIsAudioPlaying] = useState(false);
 
@@ -94,59 +54,33 @@ export default function App() {
     }
   }, [theme]);
 
-  const killSwitchMap = useMemo(() => {
-    const map: Partial<Record<KillSwitchKey, boolean>> = {};
-    for (const sw of killSwitches) {
-      map[sw.switchKey] = sw.enabled;
-    }
-    return map;
-  }, [killSwitches]);
-
-  const loadBackendState = useCallback(async () => {
-    try {
-      const [pkgRes, memRes, schedRes, repRes, govRes] = await Promise.all([
-        fetch('/api/packages'),
-        fetch('/api/memory'),
-        fetch('/api/scheduler'),
-        fetch('/api/reporter/submissions'),
-        fetch('/api/admin/governance'),
-      ]);
-      if (pkgRes.ok) {
-        const d = await pkgRes.json();
-        setPackages(d.packages ?? []);
-      }
-      if (memRes.ok) {
-        setMemory(await memRes.json());
-      }
-      if (schedRes.ok) {
-        setScheduler(await schedRes.json());
-      }
-      if (repRes.ok) {
-        const d = await repRes.json();
-        setSubmissions(d.submissions ?? []);
-      }
-      if (govRes.ok) {
-        const d = await govRes.json();
-        setRoles(d.roles ?? []);
-        setKillSwitches(d.killSwitches ?? []);
-        setAuditLogs(d.auditLogs ?? []);
-      }
-    } catch {
-      // Initial load retry handled by manual refresh
-    }
-  }, []);
-
   useEffect(() => {
-    loadBackendState();
-  }, [loadBackendState]);
-
-  const handlePackageCreated = useCallback(
-    (pkg: BroadcastPackageRecord) => {
-      setPackages((prev) => [pkg, ...prev.filter((p) => p.id !== pkg.id)]);
-      loadBackendState();
-    },
-    [loadBackendState],
-  );
+    if (isEditorialDesk) return;
+    let active = true;
+    fetch('/api/public/feed')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        if (Array.isArray(data.articles) && data.articles.length > 0) {
+          setPublicArticles(data.articles);
+        }
+        if (Array.isArray(data.videos)) {
+          setVideos(data.videos);
+        }
+        if (Array.isArray(data.epaperEditions)) {
+          setEpaperEditions(data.epaperEditions);
+        }
+        if (data.killSwitches) {
+          setKillSwitches(data.killSwitches);
+        }
+      })
+      .catch(() => {
+        // Fallback to bundled flagship seed seamlessly
+      });
+    return () => {
+      active = false;
+    };
+  }, [isEditorialDesk]);
 
   const handlePlayArticle = useCallback((article: NewsArticle) => {
     setActiveAudioArticle(article);
@@ -155,25 +89,31 @@ export default function App() {
 
   const handleNextAudio = useCallback(() => {
     setActiveAudioArticle((current) => {
-      if (!current) return ARTICLES[0];
-      const idx = ARTICLES.findIndex((a) => a.id === current.id);
-      return ARTICLES[(idx + 1) % ARTICLES.length];
+      const pool = publicArticles.length > 0 ? publicArticles : ARTICLES;
+      if (!current) return pool[0];
+      const idx = pool.findIndex((a) => a.id === current.id);
+      return pool[(idx + 1) % pool.length];
     });
     setIsAudioPlaying(true);
+  }, [publicArticles]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   }, []);
 
-  const handleOpenInStudio = useCallback((article: NewsArticle) => {
-    setStudioArticle(article);
-    setActiveApp('studio');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
-
-  const containerMaxWidth =
-    activeApp === 'tv'
-      ? 'max-w-[1920px]'
-      : activeApp === 'studio'
-        ? 'max-w-[1600px]'
-        : 'max-w-[1280px]';
+  if (isEditorialDesk) {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex min-h-screen items-center justify-center bg-[var(--nyt-canvas)] text-xs font-semibold text-[var(--nyt-ink-secondary)]">
+            Loading /editorial-desk...
+          </div>
+        }
+      >
+        <EditorialDeskShell theme={theme} onToggleTheme={toggleTheme} />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[var(--nyt-canvas)] text-[var(--nyt-ink-primary)] transition-colors duration-200">
@@ -184,138 +124,55 @@ export default function App() {
         Skip to main content
       </a>
 
-      {/* Strict 3-Zone Editorial Top Bar Contract */}
+      {/* Strict 3-Zone Public Reader Header (ZERO links/tabs to Reporter, Studio, Admin, TV, or /editorial-desk) */}
       <header
         role="banner"
         className="sticky top-0 z-40 border-b border-[var(--nyt-border)] bg-[var(--nyt-canvas)]"
       >
-        <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between gap-4 px-4 sm:h-16 sm:px-6 lg:gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
+        <div className="mx-auto flex h-14 max-w-[1280px] items-center justify-between gap-4 px-4 sm:h-16 sm:px-6 lg:gap-8">
           <a
             href="#main-content"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveApp('reader');
-            }}
             className="font-editorial text-lg font-bold tracking-tight text-[var(--nyt-ink-primary)] whitespace-nowrap shrink-0 sm:text-2xl"
           >
             বাংলার ভয়েস
           </a>
 
-          {/* Zone 2: Concise Single-Line 5-App Ecosystem Links */}
           <nav
             aria-label="Primary sections"
-            className="hidden items-center gap-6 text-sm font-medium lg:flex"
+            className="font-bangla hidden items-center gap-6 text-sm font-medium md:flex"
           >
-            {NAV_ITEMS.map((item) => {
-              const isActive = activeApp === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setActiveApp(item.key)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`min-h-[44px] border-b-2 px-1 py-2 whitespace-nowrap shrink-0 transition-colors ${
-                    isActive
-                      ? 'border-[var(--nyt-border-strong)] font-semibold text-[var(--nyt-ink-primary)]'
-                      : 'border-transparent text-[var(--nyt-ink-secondary)] hover:text-[var(--nyt-ink-primary)]'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
+            <a
+              href="#main-content"
+              className="min-h-[44px] py-2.5 text-[var(--nyt-ink-primary)] hover:text-[var(--nyt-editorial-blue-ink)]"
+            >
+              প্রচ্ছদ
+            </a>
+            <a
+              href="#unified-archive-search"
+              className="min-h-[44px] py-2.5 text-[var(--nyt-ink-secondary)] hover:text-[var(--nyt-ink-primary)]"
+            >
+              আর্কাইভ অনুসন্ধান
+            </a>
+            <a
+              href="#youtube-video-hub"
+              className="min-h-[44px] py-2.5 text-[var(--nyt-ink-secondary)] hover:text-[var(--nyt-ink-primary)]"
+            >
+              ভিডিও হাব
+            </a>
+            <a
+              href="#epaper-and-assistant"
+              className="min-h-[44px] py-2.5 text-[var(--nyt-ink-secondary)] hover:text-[var(--nyt-ink-primary)]"
+            >
+              ই-পেপার
+            </a>
           </nav>
 
-          {/* Zone 3: Single Primary Action */}
           <div className="flex items-center shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveApp('studio')}
-              className="inline-flex min-h-[40px] items-center gap-2 rounded-sm bg-[var(--nyt-editorial-blue)] px-4 py-2 text-xs font-semibold text-[var(--nyt-accent-ink)] whitespace-nowrap shrink-0 transition-opacity hover:opacity-90"
-            >
-              <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Open Studio</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Mobile & Tablet 5-App Switcher (< lg) */}
-      <nav
-        aria-label="Mobile sections"
-        className="border-b border-[var(--nyt-border)] bg-[var(--nyt-well)] px-4 py-2 lg:hidden"
-      >
-        <div className="grid grid-cols-5 gap-1">
-          {NAV_ITEMS.map((item) => {
-            const isActive = activeApp === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setActiveApp(item.key)}
-                aria-current={isActive ? 'page' : undefined}
-                className={`min-h-[44px] rounded-sm px-1.5 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
-                  isActive
-                    ? 'border border-[var(--nyt-border-strong)] bg-[var(--nyt-canvas)] font-semibold text-[var(--nyt-ink-primary)]'
-                    : 'text-[var(--nyt-ink-secondary)]'
-                }`}
-              >
-                {item.mobileLabel}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-
-      {/* Main Content Container */}
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className={`mx-auto ${containerMaxWidth} px-4 py-6 sm:px-6 sm:py-8 ${
-          activeAudioArticle ? 'pb-24' : 'pb-12'
-        }`}
-      >
-        {/* Sub-Header Ecosystem Utility Bar (Role Context & Theme Switcher outside <header>) */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--nyt-border)] pb-4">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--nyt-ink-secondary)]">
-            <span className="font-semibold text-[var(--nyt-ink-primary)]">
-              banglarvoice24news.com
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-bangla">৫-অ্যাপ ইকোসিস্টেম</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono-code">149 WPM · Zero Copyright Risk</span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
-              <label
-                htmlFor="active-role-select"
-                className="text-xs font-medium text-[var(--nyt-ink-secondary)]"
-              >
-                Role:
-              </label>
-              <select
-                id="active-role-select"
-                data-testid="active-role-select"
-                value={activeRole}
-                onChange={(e) => setActiveRole(e.target.value as AdminRoleName)}
-                className="min-h-[40px] rounded-sm border border-[var(--nyt-border)] bg-[var(--nyt-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--nyt-ink-primary)]"
-              >
-                {ROLE_OPTIONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </div>
-
             <button
               type="button"
               data-testid="theme-toggle"
               aria-pressed={theme === 'dark'}
-              onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+              onClick={toggleTheme}
               className="inline-flex min-h-[40px] items-center gap-2 rounded-sm border border-[var(--nyt-border)] bg-[var(--nyt-surface)] px-4 py-2 text-xs font-medium text-[var(--nyt-ink-primary)] whitespace-nowrap shrink-0 transition-colors hover:border-[var(--nyt-border-strong)]"
             >
               {theme === 'light' ? (
@@ -332,63 +189,40 @@ export default function App() {
             </button>
           </div>
         </div>
+      </header>
 
-        {activeApp === 'reader' && (
-          <PortalView
-            livePackages={packages}
-            activeAudioId={activeAudioArticle?.id ?? null}
-            isAudioPlaying={isAudioPlaying}
-            breakingOverride={killSwitchMap.tv_breaking_banner_override ?? true}
-            freezeActive={Boolean(killSwitchMap.emergency_broadcast_freeze)}
-            onPlayArticle={handlePlayArticle}
-            onOpenInStudio={handleOpenInStudio}
-          />
-        )}
+      {/* Main Public NYT-Grade Reader Portal */}
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className={`mx-auto max-w-[1280px] px-4 py-6 sm:px-6 sm:py-8 ${
+          activeAudioArticle ? 'pb-24' : 'pb-12'
+        }`}
+      >
+        <PortalView
+          livePackages={[]}
+          publicArticles={publicArticles}
+          publicMode={true}
+          activeAudioId={activeAudioArticle?.id ?? null}
+          isAudioPlaying={isAudioPlaying}
+          breakingOverride={killSwitches.tv_breaking_banner_override ?? true}
+          freezeActive={Boolean(killSwitches.emergency_broadcast_freeze)}
+          onPlayArticle={handlePlayArticle}
+          onOpenInStudio={() => {}}
+        />
 
-        {activeApp === 'reporter' && (
-          <ReporterApp
-            activeRole={activeRole}
-            killSwitches={killSwitchMap}
-            submissions={submissions}
-            onSubmitted={loadBackendState}
-          />
-        )}
-
-        {activeApp === 'studio' && (
-          <StudioApp
-            activeRole={activeRole}
-            killSwitches={killSwitchMap}
-            packages={packages}
-            submissions={submissions}
-            initialArticle={studioArticle}
-            onPackageCreated={handlePackageCreated}
-          />
-        )}
-
-        {activeApp === 'admin' && (
-          <AdminApp
-            activeRole={activeRole}
-            roles={roles}
-            killSwitches={killSwitches}
-            auditLogs={auditLogs}
-            memory={memory}
-            scheduler={scheduler}
-            onRefresh={loadBackendState}
-          />
-        )}
-
-        {activeApp === 'tv' && (
-          <TvPlayoutApp
-            killSwitches={killSwitchMap}
-            onRefresh={loadBackendState}
-          />
-        )}
+        <PublicPortalExtras
+          articles={publicArticles}
+          videos={videos}
+          epaperEditions={epaperEditions}
+          onPlayArticle={handlePlayArticle}
+        />
       </main>
 
-      {/* Top-Level Editorial Footer Landmark */}
+      {/* Top-Level Public Editorial Footer */}
       <footer
         role="contentinfo"
-        className={`mx-auto ${containerMaxWidth} px-4 sm:px-6 ${
+        className={`mx-auto max-w-[1280px] px-4 sm:px-6 ${
           activeAudioArticle ? 'pb-24' : 'pb-12'
         }`}
       >
@@ -411,7 +245,7 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Persistent Bottom Mini-Player */}
+      {/* Persistent Bottom Broadcast Audio Player */}
       <AudioMiniPlayer
         article={activeAudioArticle}
         isPlaying={isAudioPlaying}

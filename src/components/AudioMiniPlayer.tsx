@@ -134,17 +134,18 @@ export function AudioMiniPlayer({
   useEffect(() => {
     if (!article || !isPlaying || article.audioUrl) return;
     const interval = window.setInterval(() => {
-      setElapsed((prev) => {
-        const nextVal = prev + speed * 0.5;
-        if (nextVal >= article.audioDurationSec) {
-          onNext();
-          return 0;
-        }
-        return nextVal;
-      });
+      setElapsed((prev) => prev + speed * 0.5);
     }, 500);
     return () => window.clearInterval(interval);
-  }, [article, isPlaying, speed, onNext]);
+  }, [article, isPlaying, speed]);
+
+  useEffect(() => {
+    if (!article || !isPlaying || article.audioUrl) return;
+    if (elapsed >= article.audioDurationSec) {
+      setElapsed(0);
+      onNext();
+    }
+  }, [article, isPlaying, elapsed, onNext]);
 
   useEffect(() => {
     if (!article || !('mediaSession' in navigator)) return;

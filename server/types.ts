@@ -179,3 +179,116 @@ export interface BroadcastPackageRecord {
   qcReport?: QcGateReport;
   createdAtUtc: string;
 }
+
+export interface YouTubeVideoRecord {
+  id: string;
+  youtubeVideoId: string;
+  titleBn: string;
+  category: string;
+  durationLabel: string;
+  screenLabelBn: MandatoryScreenLabelBn;
+  taslCredit: string;
+  publishedAtLabel: string;
+  sortOrder: number;
+  isFeatured: boolean;
+  createdAtUtc: string;
+}
+
+export interface EpaperSectionItem {
+  pageNumber: number;
+  sectionBn: string;
+  headlineBn: string;
+  summaryBn: string;
+}
+
+export interface EpaperEditionRecord {
+  id: string;
+  editionDate: string;
+  editionLabelBn: string;
+  leadHeadlineBn: string;
+  leadSummaryBn: string;
+  pageCount: number;
+  sections: EpaperSectionItem[];
+  coverImageUrl: string;
+  taslCredit: string;
+  createdAtUtc: string;
+}
+
+export interface PublicArticleRecord {
+  id: string;
+  slug: string;
+  category: string;
+  headline: string;
+  deck: string;
+  bodyParagraphs: string[];
+  imageUrl: string;
+  imageAlt: string;
+  captionBn: string;
+  photoCredit: string;
+  aspectRatio: '16:9' | '3:2';
+  imageWidth: number;
+  imageHeight: number;
+  publishedLabel: string;
+  readMinutes: string;
+  audioDurationSec: number;
+  audioDurationLabel: string;
+  anchorScriptBn: string;
+  sourceName: string;
+  sourceUrl: string;
+  isBreaking?: boolean;
+  audioUrl?: string | null;
+  screenLabelBn?: string | null;
+}
+
+export interface NewsletterSubscriberRecord {
+  id: string;
+  email: string;
+  status: 'active' | 'unsubscribed';
+  preferredEdition: string;
+  subscribedAtUtc: string;
+}
+
+export interface AiProviderKeyMetadata {
+  providerId: string;
+  displayName: string;
+  keyHint: string;
+  isActive: boolean;
+  updatedByRole: string;
+  updatedAtUtc: string;
+}
+
+export interface SocialPublishLogRecord {
+  id: string;
+  packageId: string;
+  channel: 'youtube' | 'facebook' | 'x_wire' | 'portal' | 'tv_playout';
+  status: 'published' | 'queued' | 'blocked';
+  externalRef: string;
+  detail: string;
+  createdAtUtc: string;
+}
+
+export type DbBackendMode = 'postgres' | 'supabase_rest' | 'sqlite_local';
+
+export type StudioCheckId =
+  | 'public_reader_feed'
+  | 'reporter_submission_audit'
+  | 'studio_ai_vault'
+  | 'social_photo_card_outbox'
+  | 'tv_playout_policy';
+
+export interface StudioHealthCheckItem {
+  id: StudioCheckId;
+  label: string;
+  status: 'PASS' | 'FAIL';
+  latencyMs: number;
+  summary: string;
+  metrics: Record<string, string | number | boolean>;
+}
+
+export interface StudioFullE2ECheckReport {
+  ok: boolean;
+  overallStatus: 'PASS' | 'FAIL';
+  checkedAtUtc: string;
+  dbBackend: DbBackendMode;
+  checks: StudioHealthCheckItem[];
+}

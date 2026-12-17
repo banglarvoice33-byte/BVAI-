@@ -20,6 +20,7 @@ import type {
   FieldSubmissionRecord,
   KillSwitchKey,
   MandatoryScreenLabelBn,
+  StudioFullE2ECheckReport,
 } from '../../server/types';
 import { ARTICLES, type NewsArticle } from '../data/newsroomData';
 import { ArchitectureBlueprint } from './ArchitectureBlueprint';
@@ -109,6 +110,9 @@ export function StudioApp({
   const [motionReplayKey, setMotionReplayKey] = useState(0);
   const [motionActive, setMotionActive] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [e2eLoading, setE2eLoading] = useState(false);
+  const [e2eReport, setE2eReport] = useState<StudioFullE2ECheckReport | null>(null);
+  const [e2eError, setE2eError] = useState<string | null>(null);
 
   useEffect(() => {
     setPreviewArticle(initialArticle);
@@ -164,6 +168,24 @@ export function StudioApp({
       }
     } finally {
       setNormLoading(false);
+    }
+  };
+
+  const handleRunFullE2ECheck = async () => {
+    if (e2eLoading) return;
+    setE2eLoading(true);
+    setE2eError(null);
+    try {
+      const res = await fetch('/api/studio/full-e2e-check');
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `Health check returned HTTP ${res.status}`);
+      }
+      setE2eReport(data as StudioFullE2ECheckReport);
+    } catch (err) {
+      setE2eError(err instanceof Error ? err.message : 'Full E2E check failed');
+    } finally {
+      setE2eLoading(false);
     }
   };
 
@@ -294,6 +316,25 @@ export function StudioApp({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            data-testid="studio-full-e2e-btn"
+            onClick={handleRunFullE2ECheck}
+            disabled={e2eLoading}
+            className="inline-flex min-h-[40px] items-center gap-2 bg-[#D4AF37] px-4 py-2 text-xs font-bold text-[#0A0F1A] transition-opacity hover:opacity-90 disabled:opacity-60"
+          >
+            {e2eLoading ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                <span>Checking 5 Apps...</span>
+              </>
+            ) : (
+              <>
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Run Full 5-App &amp; Content Health Check</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() => setShowBlueprint((v) => !v)}
             className="min-h-[40px] border border-[#262D3A] bg-[#121417] px-4 py-2 text-xs font-semibold text-[#F4F4F4] hover:border-[#D4AF37]"
           >
@@ -301,6 +342,74 @@ export function StudioApp({
           </button>
         </div>
       </div>
+
+      {e2eError && (
+        <div
+          role="alert"
+          data-testid="studio-e2e-error"
+          className="border border-[#D9232E] bg-[#121417] px-4 py-3 text-xs font-semibold text-[#FF6B7A]"
+        >
+          {e2eError}
+        </div>
+      )}
+
+      {e2eReport && (
+        <section
+          aria-label="5-App Full Content and Service Health Report"
+          data-testid="studio-e2e-report"
+          className="space-y-4 border border-[#262D3A] bg-[#121417] p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#262D3A] pb-3">
+            <div className="flex items-center gap-2">
+              {e2eReport.overallStatus === 'PASS' ? (
+                <CheckCircle2 className="h-4 w-4 text-[#D4AF37]" aria-hidden="true" />
+              ) : (
+                <ShieldAlert className="h-4 w-4 text-[#FF6B7A]" aria-hidden="true" />
+              )}
+              <h2 className="font-editorial text-sm font-bold text-[#F4F4F4]">
+                5-App &amp; Content Health Report:{' '}
+                <span
+                  className={
+                    e2eReport.overallStatus === 'PASS' ? 'text-[#D4AF37]' : 'text-[#FF6B7A]'
+                  }
+                >
+                  {e2eReport.overallStatus}
+                </span>
+              </h2>
+            </div>
+            <span className="font-mono-code text-[11px] text-[#A8A8A8]">
+              DB: {e2eReport.dbBackend} · {e2eReport.checkedAtUtc}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
+            {e2eReport.checks.map((item) => (
+              <div
+                key={item.id}
+                data-testid={`e2e-check-${item.id}`}
+                className="flex flex-col justify-between border border-[#262D3A] bg-[#0A0F1A] p-3 text-xs"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`font-mono-code font-bold ${
+                        item.status === 'PASS' ? 'text-[#D4AF37]' : 'text-[#FF6B7A]'
+                      }`}
+                    >
+                      {item.status}
+                    </span>
+                    <span className="font-mono-code text-[11px] text-[#A8A8A8]">
+                      {item.latencyMs}ms
+                    </span>
+                  </div>
+                  <p className="font-semibold text-[#F4F4F4]">{item.label}</p>
+                  <p className="leading-relaxed text-[#A8A8A8]">{item.summary}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {freezeActive && (
         <div
