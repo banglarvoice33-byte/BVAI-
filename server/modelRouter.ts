@@ -37,7 +37,6 @@ let lastGood: string | null = null;
 let lastError: string | null = null;
 let lastSuccessUtc = 0;
 const recentErrors: string[] = [];
-const recentErrors: string[] = [];
 
 function modelList(envName: string, defaults: string[]): string[] {
   const fromEnv = (process.env[envName] || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -105,7 +104,7 @@ async function callOpenAiProvider(p: ProviderDef, model: string, key: string, pa
 export async function createInteraction<T>(
   geminiClient: { interactions: { create: (params: any) => Promise<T> } },
   params: Params,
-): Promise<T> {
+): Promise<Exclude<T, AsyncIterable<unknown>>> {
   let lastErr: unknown = null;
   const attempt = async (id: string, fn: () => Promise<any>) => {
     try {
@@ -155,7 +154,6 @@ export function getModelRouterStatus() {
     activeModel: lastGood,
     lastSuccessUtc,
     lastError,
-    recentErrors,
     recentErrors,
     coolingDown: [...deadUntil.entries()]
       .filter(([, until]) => until > Date.now()).map(([id]) => id),
