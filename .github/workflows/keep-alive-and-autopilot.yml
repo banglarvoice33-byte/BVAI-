@@ -1,0 +1,15 @@
+name: 24/7 Keep-Alive Heartbeat
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake Render Backend
+        run: |
+          S="bvai-70v0"
+          D="onrender.com"
+          curl -fsS --max-time 45 "https://${S}.${D}/api/health" || true
