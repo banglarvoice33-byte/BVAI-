@@ -52,6 +52,7 @@ jobs:
             echo "ANDROID_KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_PASS=${{ secrets.ANDROID_KEY_PASS }}" >> "$GITHUB_ENV"
           else
+            rm -f "$KEYSTORE_PATH"
             keytool -genkeypair -v -keystore "$KEYSTORE_PATH" -storepass "banglarvoice2026" -alias "banglarvoice" -keypass "banglarvoice2026" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Banglar Voice, OU=Engineering, O=Banglar Voice News, L=Dhaka, S=Dhaka, C=BD"
             echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
             echo "ANDROID_KEYSTORE_PASS=banglarvoice2026" >> "$GITHUB_ENV"
