@@ -699,10 +699,23 @@ export function getSchedulerStatus() {
   };
 }
 
+function mirrorSchedulerConfig() {
+  const row = db.prepare(
+    `SELECT autopilot_enabled, last_article_run_utc, last_video_slot_bdt FROM scheduler_config WHERE id = 1`,
+  ).get() as { autopilot_enabled: number; last_article_run_utc: number; last_video_slot_bdt: string };
+  void mirrorUpsertToCloud('scheduler_config', 'id', {
+    id: 1,
+    autopilot_enabled: Boolean(row.autopilot_enabled),
+    last_article_run_utc: row.last_article_run_utc,
+    last_video_slot_bdt: row.last_video_slot_bdt,
+  });
+}
+
 export function setAutopilotEnabled(enabled: boolean) {
   db.prepare(`UPDATE scheduler_config SET autopilot_enabled = ? WHERE id = 1`).run(
     enabled ? 1 : 0,
   );
+  mirrorSchedulerConfig();
 }
 
 export function updateSchedulerRun(cadenceType: CadenceType, status: string, detail: string) {
@@ -719,6 +732,7 @@ export function updateSchedulerRun(cadenceType: CadenceType, status: string, det
     `INSERT INTO scheduler_logs (slot_bdt, cadence_type, status, detail, created_at_utc)
      VALUES (?, ?, ?, ?, ?)`,
   ).run(slotBdt, cadenceType, status, detail, now);
+  mirrorSchedulerConfig();
 }
 
 // ============================================================================
