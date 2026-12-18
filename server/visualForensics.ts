@@ -170,7 +170,7 @@ async function verifyContextualSceneMatch(
       .jpeg({ quality: 80 })
       .toBuffer();
     const interaction = await visionAi.interactions.create({
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-2.5-flash',
       input: [
         {
           type: 'image',
