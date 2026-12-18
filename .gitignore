@@ -9,3 +9,6 @@ coverage/
 
 supabase/.temp/
 frontend/.wrangler/
+
+supabase/.temp/
+frontend/.wrangler/
