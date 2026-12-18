@@ -37,6 +37,7 @@ let lastGood: string | null = null;
 let lastError: string | null = null;
 let lastSuccessUtc = 0;
 const recentErrors: string[] = [];
+const recentErrors: string[] = [];
 
 function modelList(envName: string, defaults: string[]): string[] {
   const fromEnv = (process.env[envName] || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -116,6 +117,8 @@ export async function createInteraction<T>(
       lastError = err instanceof Error ? err.message : String(err);
       recentErrors.unshift(`${id}: ${lastError}`);
       recentErrors.splice(8);
+      recentErrors.unshift(`${id}: ${lastError}`);
+      recentErrors.splice(8);
       if (!isRetryable(err)) throw err;
       deadUntil.set(id, Date.now() + COOLDOWN_MS);
       console.error(`[modelRouter] ${id} failed, next in chain: ${lastError}`);
@@ -152,6 +155,7 @@ export function getModelRouterStatus() {
     activeModel: lastGood,
     lastSuccessUtc,
     lastError,
+    recentErrors,
     recentErrors,
     coolingDown: [...deadUntil.entries()]
       .filter(([, until]) => until > Date.now()).map(([id]) => id),
