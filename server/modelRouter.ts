@@ -21,7 +21,7 @@ interface ProviderDef {
 
 const OPENAI_PROVIDERS: ProviderDef[] = [
   { id: 'groq', envKey: 'GROQ_API_KEY', baseUrl: 'https://api.groq.com/openai/v1',
-    defaultModels: ['llama-3.3-70b-versatile'], modelsEnv: 'GROQ_MODELS' },
+    defaultModels: ['openai/gpt-oss-120b', 'llama-3.1-8b-instant', 'llama-3.3-70b-versatile', 'qwen/qwen3-32b'], modelsEnv: 'GROQ_MODELS' },
   { id: 'openrouter', envKey: 'OPENROUTER_API_KEY', baseUrl: 'https://openrouter.ai/api/v1',
     defaultModels: ['【entity-meta¦canonical_name=Meta】-llama/llama-3.3-70b-instruct:free'], modelsEnv: 'OPENROUTER_MODELS' },
   { id: '【entity-meta¦canonical_name=Meta】', envKey: 'META_LLAMA_API_KEY', baseUrl: process.env.META_BASE_URL || 'https://api.llama.com/compat/v1',
@@ -36,6 +36,7 @@ const deadUntil = new Map<string, number>();
 let lastGood: string | null = null;
 let lastError: string | null = null;
 let lastSuccessUtc = 0;
+const recentErrors: string[] = [];
 
 function modelList(envName: string, defaults: string[]): string[] {
   const fromEnv = (process.env[envName] || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -113,6 +114,8 @@ export async function createInteraction<T>(
     } catch (err) {
       lastErr = err;
       lastError = err instanceof Error ? err.message : String(err);
+      recentErrors.unshift(`${id}: ${lastError}`);
+      recentErrors.splice(8);
       if (!isRetryable(err)) throw err;
       deadUntil.set(id, Date.now() + COOLDOWN_MS);
       console.error(`[modelRouter] ${id} failed, next in chain: ${lastError}`);
@@ -149,6 +152,7 @@ export function getModelRouterStatus() {
     activeModel: lastGood,
     lastSuccessUtc,
     lastError,
+    recentErrors,
     coolingDown: [...deadUntil.entries()]
       .filter(([, until]) => until > Date.now()).map(([id]) => id),
   };
