@@ -2,6 +2,11 @@
   "name": "bvai",
   "main": "worker-proxy.js",
   "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "banglarvoice24news.com/*", "zone_name": "banglarvoice24news.com" },
+    { "pattern": "*.banglarvoice24news.com/*", "zone_name": "banglarvoice24news.com" }
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
