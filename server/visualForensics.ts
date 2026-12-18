@@ -4,6 +4,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import exifReader from 'exif-reader';
 import { GoogleGenAI } from '@google/genai';
+import { createInteraction } from './modelRouter.ts';
 import {
   isVisualPhashDuplicate,
   MEDIA_DIR,
@@ -169,8 +170,7 @@ async function verifyContextualSceneMatch(
       .resize(640, 360, { fit: 'inside' })
       .jpeg({ quality: 80 })
       .toBuffer();
-    const interaction = await visionAi.interactions.create({
-      model: 'gemini-2.5-flash',
+    const interaction = await createInteraction(visionAi, {
       input: [
         {
           type: 'image',

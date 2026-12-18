@@ -25,6 +25,7 @@ import type {
   VerificationStatus,
 } from './types.ts';
 import { acquireAndVerifyVisual } from './visualForensics.ts';
+import { createInteraction } from './modelRouter.ts';
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -134,8 +135,7 @@ export async function runAutonomousNewsPipeline(params: {
 
   // Module 1: Parallel Browser-Free Retrieval (Gemini Search Grounding + Lightweight Approved Wire RSS Extractor)
   const [retrievalInteraction, wireContext] = await Promise.all([
-    ai.interactions.create({
-      model: 'gemini-2.5-flash',
+    createInteraction(ai, {
       input: `Search and verify the latest factual news developments regarding: "${params.topicQuery}".
 Extract only confirmed facts (Who, What, Where, When, Causes/Impact, Current Status) with exact dates, numbers, locations, and verified source attributions. Do not speculate.`,
       tools: [{ type: 'google_search' }],
@@ -194,8 +194,7 @@ Extract only confirmed facts (Who, What, Where, When, Causes/Impact, Current Sta
       : 'None matched directly.';
 
   // Module 3 + Editor-in-Chief + Fact-Checker: Strict JSON Schema Synthesis
-  const synthesisInteraction = await ai.interactions.create({
-    model: 'gemini-2.5-flash',
+  const synthesisInteraction = await createInteraction(ai, {
     system_instruction: `You are the BVAI News Editor-in-Chief and Fact-Checker for 'বাংলার ভয়েস' (Banglar Voice).
 Strict rules:
 1. Rewrite completely copyright-free in standard Bangladeshi Bengali (প্রমিত বাংলা) using the Inverted Pyramid format:
@@ -275,8 +274,7 @@ Verified Source Count: ${verifiedSources.length}`,
     normalizedScript.wordCount > wordBudget.maxWords + 3
   ) {
     try {
-      const refinedInteraction = await ai.interactions.create({
-        model: 'gemini-2.5-flash',
+      const refinedInteraction = await createInteraction(ai, {
         system_instruction: `You are a Bangladeshi TV news script editor. Rewrite the Bengali broadcast script below to hit EXACTLY ${wordBudget.targetWords} words (strictly ${wordBudget.minWords} to ${wordBudget.maxWords} words) at 149 WPM while keeping all verified facts, Inverted Pyramid order, 12-15 words per sentence, commas (,) and danda (।) only, and zero URLs/digits/symbols.`,
         input: `Current script (${normalizedScript.wordCount} words):\n${normalizedScript.normalizedText}`,
         store: false,

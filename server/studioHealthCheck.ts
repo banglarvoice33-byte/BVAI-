@@ -24,7 +24,7 @@ import type {
 } from './types.ts';
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const FAILOVER_CHAIN = ['gemini', 'groq', 'openrouter', 'meta'] as const;
+const FAILOVER_CHAIN = ['gemini', 'groq', 'openrouter', 'meta', 'agnes'] as const;
 
 export function resolveDefaultCardBaseImage(): string | null {
   const candidates = [
@@ -223,6 +223,7 @@ export async function runStudioFullE2ECheck(): Promise<StudioFullE2ECheckReport>
       if (process.env.GROQ_API_KEY?.trim()) activeVaultIds.add('groq');
       if (process.env.OPENROUTER_API_KEY?.trim()) activeVaultIds.add('openrouter');
       if (process.env.META_LLAMA_API_KEY?.trim()) activeVaultIds.add('meta');
+      if (process.env.AGNES_API_KEY?.trim()) activeVaultIds.add('agnes');
 
       const failoverConfigured = FAILOVER_CHAIN.filter((p) =>
         activeVaultIds.has(p),

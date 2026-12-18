@@ -52,6 +52,7 @@ import {
 } from './server/memory.ts';
 import { computeWordBudget, normalizeBanglaBroadcastScript } from './server/normalizer.ts';
 import { runAutonomousNewsPipeline } from './server/pipeline.ts';
+import { createInteraction, getModelRouterStatus } from './server/modelRouter.ts';
 import { checkRolePermission, evaluateEditorialPolicyGate } from './server/policyGate.ts';
 import { evaluateBroadcastQcGate } from './server/qcGate.ts';
 import {
@@ -206,7 +207,8 @@ async function startServer() {
         process.env.GEMINI_API_KEY?.trim() || getDecryptedAiProviderKey('gemini'),
       ),
       staffTokenConfigured: Boolean(process.env.BVAI_STAFF_TOKEN?.trim()),
-      scheduler: { autopilotEnabled: getSchedulerStatus().autopilotEnabled },
+      scheduler: getSchedulerStatus(),
+      models: getModelRouterStatus(),
       killSwitches: switches,
     });
   });
@@ -276,8 +278,7 @@ async function startServer() {
     if (geminiKey) {
       try {
         const aiClient = new GoogleGenAI({ apiKey: geminiKey });
-        const result = await aiClient.interactions.create({
-          model: 'gemini-4-hydrogen',
+        const result = await createInteraction(aiClient, {
           system_instruction:
             'You are the Banglar Voice verified reader assistant. Answer briefly (2-4 sentences) in standard Bangladeshi Bengali (প্রমিত বাংলা) strictly using ONLY the verified published articles supplied. Never invent facts, never mention internal systems, and cite the source name.',
           input: `Verified Articles:\n${contextDigest}\n\nReader Question: ${question}`,

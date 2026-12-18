@@ -107,7 +107,13 @@ BVAI_LICENSED_DROP_DIR=/var/lib/bvai/licensed
 AI_PROVIDER=gemini
 AI_API_KEY=
 AI_BASE_URL=https://openrouter.ai/api/v1
-AI_MODEL=gemini-2.5-flash
+AI_MODEL=gemini-3.5-flash-lite
+GEMINI_MODELS=gemini-3.5-flash-lite,gemini-3.5-flash
+OPENROUTER_API_KEY=
+META_LLAMA_API_KEY=
+AGNES_API_KEY=
+AGNES_BASE_URL=
+AGNES_MODELS=
 
 # TTS Provider Priority (${cfg.ttsOrder.join(',')})
 TTS_PROVIDER_ORDER=${cfg.ttsOrder.join(',')}
