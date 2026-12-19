@@ -1998,6 +1998,19 @@ export async function bootstrapDatabaseBridge(): Promise<DbBackendMode> {
     }
   }
 
+  // Hydrate autopilot state so a restart/redeploy does not silently switch autopilot off
+  const cloudScheduler = await fetchTableRowsFromCloud<{
+    autopilot_enabled: boolean;
+    last_article_run_utc: number | string;
+    last_video_slot_bdt: string;
+  }>('scheduler_config', 1);
+  if (cloudScheduler && cloudScheduler.length > 0) {
+    const cfg = cloudScheduler[0];
+    db.prepare(
+      `UPDATE scheduler_config SET autopilot_enabled = ?, last_article_run_utc = ?, last_video_slot_bdt = ? WHERE id = 1`,
+    ).run(cfg.autopilot_enabled ? 1 : 0, Number(cfg.last_article_run_utc) || 0, String(cfg.last_video_slot_bdt ?? ''));
+  }
+
   return mode;
 }
 
