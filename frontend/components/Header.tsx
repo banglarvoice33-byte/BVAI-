@@ -134,7 +134,7 @@ export function Header({ locale = 'bn' as Locale }: { locale?: Locale }) {
               aria-expanded={menuOpen}
               aria-controls="mobile-menu"
               aria-label={t(locale, menuOpen ? 'menu_close' : 'menu_open')}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-border text-ink transition-colors hover:bg-muted md:hidden dark:border-white/20 dark:text-white"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border text-ink transition-colors hover:bg-muted md:hidden dark:border-white/20 dark:text-white"
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                 {menuOpen ? (
@@ -195,7 +195,7 @@ export function Header({ locale = 'bn' as Locale }: { locale?: Locale }) {
                 href="/search"
                 aria-label={locale === 'en' ? 'Search news' : 'সংবাদ খুঁজুন'}
                 title={locale === 'en' ? 'Search news' : 'সংবাদ খুঁজুন'}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border text-ink transition-colors hover:border-[#CC0000] hover:bg-[#CC0000]/5 hover:text-[#CC0000] md:hidden dark:border-white/20 dark:text-white dark:hover:border-[#CC0000] dark:hover:bg-[#CC0000]/15"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border text-ink transition-colors hover:border-[#CC0000] hover:bg-[#CC0000]/5 hover:text-[#CC0000] md:hidden dark:border-white/20 dark:text-white dark:hover:border-[#CC0000] dark:hover:bg-[#CC0000]/15"
               >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <circle cx="11" cy="11" r="6.5" />

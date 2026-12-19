@@ -85,8 +85,8 @@ export function LearningHub({ locale = 'bn' }: { locale?: Locale }) {
       <form onSubmit={event => { event.preventDefault(); void send(); }} className="flex gap-2 border-t border-border p-3 dark:border-white/15">
         <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} maxLength={1200} disabled={busy}
           placeholder={l('প্রশ্ন লিখুন…', 'Ask a question…')}
-          className="flex-1 rounded-xl border border-border bg-transparent px-3 py-2 text-sm outline-none focus:border-primary dark:border-white/15" />
-        <button type="submit" disabled={busy} className="rounded-xl bg-primary px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{l('পাঠান', 'Send')}</button>
+          className="min-h-[44px] flex-1 rounded-xl border border-border bg-transparent px-3 py-2 text-sm outline-none focus:border-primary dark:border-white/15" />
+        <button type="submit" disabled={busy} className="min-h-[44px] rounded-xl bg-primary px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{l('পাঠান', 'Send')}</button>
       </form>
     </section>}
   </>;

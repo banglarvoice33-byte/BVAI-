@@ -62,6 +62,7 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
+  viewportFit: 'cover',
   themeColor: [
     { media: '(prefers-color-scheme: light)', color: '#FAFAFD' },
     { media: '(prefers-color-scheme: dark)', color: '#0F172A' },
@@ -101,8 +102,9 @@ export default async function RootLayout({
   const locale = getLocaleFromCookie(cookieStore.get(LOCALE_COOKIE)?.value);
   const savedTheme = cookieStore.get('bv-theme')?.value;
   return (
-    <html lang={locale} className={savedTheme === 'dark' ? 'dark' : undefined} suppressHydrationWarning>
+    <html lang={locale} translate="no" className={savedTheme === 'dark' ? 'dark' : undefined} suppressHydrationWarning>
       <head>
+        <meta name="google" content="notranslate" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationLd) }}

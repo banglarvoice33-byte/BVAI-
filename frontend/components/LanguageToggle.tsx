@@ -26,7 +26,7 @@ export function LanguageToggle({ locale = DEFAULT_LOCALE }: { locale?: Locale })
         type="submit"
         name="locale"
         value="bn"
-        className={`px-1.5 py-0.5 rounded transition-colors ${
+        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1.5 rounded transition-colors ${
           current === 'bn'
             ? 'bg-white text-crimson'
             : 'text-white/80 hover:text-white'
@@ -40,7 +40,7 @@ export function LanguageToggle({ locale = DEFAULT_LOCALE }: { locale?: Locale })
         type="submit"
         name="locale"
         value="en"
-        className={`px-1.5 py-0.5 rounded transition-colors ${
+        className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-1.5 rounded transition-colors ${
           current === 'en'
             ? 'bg-white text-crimson'
             : 'text-white/80 hover:text-white'
